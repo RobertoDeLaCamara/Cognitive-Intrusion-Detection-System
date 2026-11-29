@@ -9,7 +9,7 @@ Every alert is automatically enriched with [MITRE ATT&CK](https://attack.mitre.o
 When an alert fires, the MITRE mapper looks up technique IDs from two sources:
 
 1. **Supervised model labels** — 14 attack types are mapped to ATT&CK techniques
-2. **Rule triggers** — 11 rules (including `malicious_ja3`) are mapped to techniques
+2. **Rule triggers** — 14 rules (including `malicious_ja3`) are mapped to techniques
 
 Techniques are deduplicated when multiple sources map to the same ID.
 
@@ -55,6 +55,7 @@ Exact match first, then a case-insensitive partial match in either direction. La
 | `syn_scan` | T1046 (Network Service Scanning) |
 | `port_scan` | T1046 (Network Service Scanning) |
 | `brute_force` | T1110 (Brute Force) |
+| `dns_burst` | T1071.004 (Application Layer Protocol: DNS), T1048 (Exfiltration Over Alternative Protocol) |
 | `large_payload` | T1030 (Data Transfer Size Limits) |
 | `asymmetric_upload` | T1041 (Exfiltration Over C2 Channel) |
 | `payload:sql_injection` | T1190 (Exploit Public-Facing Application) |

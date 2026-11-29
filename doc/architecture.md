@@ -291,7 +291,7 @@ ti_malicious_ja3: bool
 
 #### MITRE ATT&CK Mapping (`mitre.py`)
 - 14 supervised attack types → technique IDs
-- 11 rule triggers → technique IDs
+- 14 rule triggers → technique IDs
 - Technique list deduplicated and stored as JSON on the alert
 
 | Attack Type | MITRE Technique |
@@ -314,7 +314,8 @@ ti_malicious_ja3: bool
 These labels are CIC-IDS2017 style. The classes the shipped models emit (UNSW-NB15: `Exploits`, `Fuzzers`, `Reconnaissance`, ...) have no entry in this map, so in practice the techniques on an alert come from the rule triggers. The wiki page [MITRE ATT&CK Mapping](../wiki/MITRE-ATT%26CK-Mapping.md) has the full tables.
 
 #### Alert Deduplication (`src/pipeline.py`)
-- In-memory dict keyed by `(src_ip, attack_type)` holding the last time the pair fired; stale entries are purged every 300 s.
+- In-memory dict keyed by `(src_ip, attack_type, sorted triggered rules)` (`src/dedup.py`, shared with `POST /api/predict`) holding the last time the key fired; stale entries are purged every 300 s. A different rule set from the same source is a new alert; the many flows of one scan (same rules) fold into one.
+- When the writer thread drops an alert because a suppression rule matches, it gives the dedup slot back, so a suppressed flow (e.g. a known monitoring probe) does not hide the real alert behind it.
 - Window: `DEDUP_WINDOW_SECS` (default: 300 s).
 - Prevents alert storms from high-frequency attacks.
 

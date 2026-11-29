@@ -275,7 +275,7 @@ Replays a `.pcap` file through the full detection pipeline without live capture.
 
 ## Attack → MITRE ATT&CK Mapping
 
-14 attack labels + 11 rule triggers are mapped to ATT&CK techniques (deduplicated by technique ID). The full tables are in [MITRE ATT&CK Mapping](MITRE-ATT&CK-Mapping.md); a sample:
+14 attack labels + 14 rule triggers are mapped to ATT&CK techniques (deduplicated by technique ID). The full tables are in [MITRE ATT&CK Mapping](MITRE-ATT&CK-Mapping.md); a sample:
 
 | Attack / Rule | Technique ID | Name | Tactic |
 |--------------|-------------|------|--------|
@@ -290,6 +290,7 @@ Replays a `.pcap` file through the full detection pipeline without live capture.
 | `syn_scan` rule | T1046 | Network Service Scanning | Discovery |
 | `port_scan` rule | T1046 | Network Service Scanning | Discovery |
 | `brute_force` rule | T1110 | Brute Force | Credential Access |
+| `dns_burst` rule | T1071.004, T1048 | Application Layer Protocol: DNS, Exfiltration Over Alternative Protocol | C2, Exfiltration |
 | `malicious_ja3` rule | T1071, T1573 | Application Layer Protocol, Encrypted Channel | Command and Control |
 | `payload:sql_injection` rule | T1190 | Exploit Public-Facing Application | Initial Access |
 | `payload:command_injection` rule | T1059 | Command and Scripting Interpreter | Execution |

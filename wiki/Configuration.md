@@ -70,7 +70,7 @@ Variables marked _reserved_ are defined in `src/config.py` but no runtime code r
 | Variable | Default | Description |
 |---|---|---|
 | `ALERT_COOLDOWN_SECS` | `60` | _Reserved_ — duplicate suppression is `DEDUP_WINDOW_SECS` |
-| `DEDUP_WINDOW_SECS` | `300` | Deduplication window per `(src_ip, attack_type)` (seconds) |
+| `DEDUP_WINDOW_SECS` | `300` | Deduplication window per `(src_ip, attack_type, triggered rules)` (seconds), capture pipeline and `/api/predict` |
 | `CONFIDENCE_DECAY_FACTOR` | `0.9` | Score multiplier per repeat alert from same IP |
 | `CONFIDENCE_DECAY_WINDOW` | `300` | Seconds to track repeat alerts for decay |
 | `CORRELATION_WINDOW_SECS` | `300` | Time window for alert correlation (seconds) |

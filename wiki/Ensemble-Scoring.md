@@ -24,7 +24,7 @@ When an engine is unavailable (model not loaded) or has no data for a given flow
 - Isolation Forest: 20 / 75 × 100 ≈ 26.7%
 - Rules: 25 / 75 × 100 ≈ 33.3%
 
-A score of `0.0` is not "no data": the LSTM engine returns `0.0` until an IP has a full sequence buffer (20 completed flows), and that zero is blended with the full LSTM weight.
+A score of `0.0` is not "no data": the LSTM engine returns `0.0` until an IP has a full sequence buffer (20 completed flows), and that zero is blended with the full LSTM weight. An engine whose weight is 0 in every blend (base weight 0 and no `ATTACK_TYPE_WEIGHTS` override above 0) is not run at all; today only the LSTM is skipped this way (`EnsembleScorer.has_weight()`).
 
 ## Per-Attack-Type Overrides
 
@@ -68,4 +68,4 @@ Repeat alerts from the same source IP have their score multiplied by `CONFIDENCE
 
 ## Deduplication
 
-Duplicate alerts from the same `(src_ip, attack_type)` pair are suppressed within `DEDUP_WINDOW_SECS` (default 300 seconds), by both the capture pipeline and `/api/predict`.
+Duplicate alerts with the same `(src_ip, attack_type, triggered rules)` key (`src/dedup.py`) are suppressed within `DEDUP_WINDOW_SECS` (default 300 seconds), by both the capture pipeline and `/api/predict`. A different set of rules from the same source is a new alert. In the capture pipeline, an alert dropped by a suppression rule gives its dedup slot back.

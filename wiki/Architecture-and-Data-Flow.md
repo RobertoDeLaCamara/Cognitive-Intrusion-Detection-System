@@ -42,7 +42,7 @@
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────────────┐
-│  Deduplication check: (src_ip, attack_type) within 300s window      │
+│  Deduplication check: (src_ip, attack_type, rules) within 300s      │
 │  → if duplicate: drop silently                                       │
 │  → if new: enqueue to async alert writer thread (capacity 1000)     │
 │                                                                      │
@@ -105,7 +105,7 @@ Every time a flow expires (idle > `FLOW_TIMEOUT` seconds, default 120s):
       └─ returns EnsembleResult(score, is_anomaly, engine_scores, calibrated_score)
 
 7. if is_anomaly (calibrated score ≥ ENSEMBLE_THRESHOLD 0.55, or a critical rule fired):
-      └─ dedup check (src_ip, attack_type) within 300s
+      └─ dedup check (src_ip, attack_type, triggered rules) within 300s
       └─ if new: enqueue to background writer
 ```
 

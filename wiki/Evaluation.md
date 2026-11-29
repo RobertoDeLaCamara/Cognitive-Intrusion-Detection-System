@@ -17,7 +17,7 @@ the live detector, then compares the verdicts with ground truth:
 
 Not covered:
 
-- **Threat-intel** boosts, per-`(src_ip, attack_type)` dedup and suppression rules are not simulated.
+- **Threat-intel** boosts, per-`(src_ip, attack_type, triggered rules)` dedup and suppression rules are not simulated.
 - The **baseline engine** is used when `MLFLOW_TRACKING_URI` points at the MLflow that holds the live-trained
   model; without it the scorer redistributes its weight and scores are not comparable with a deployment that has it.
 - Only the engines whose model files are present are used; the report lists them. The
@@ -135,7 +135,7 @@ aggregate number hides which attacks are missed.
 ## Caveats
 
 - Replay uses the engines' scores at the end of each flow; the live detector also dedups per
-  `(src_ip, attack_type)` and applies suppression rules, which are not simulated.
+  `(src_ip, attack_type, triggered rules)` and applies suppression rules, which are not simulated.
 - The Isolation Forest and LSTM see host features at the flow's expiry time, computed from the
   PCAP's own clock. Captures shorter than the host window (`HOST_WINDOW_SIZE`) give weaker host features.
 - Class labels are free text; the report groups by the `label` you provide.

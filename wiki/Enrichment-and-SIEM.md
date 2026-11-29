@@ -10,9 +10,9 @@ Two paths produce alerts, and they do not enrich identically.
 EnsembleResult (score, attack_type, triggered_rules)
     ↓
 1. Trusted-outbound filter and threat-intel lookup (before scoring)
-2. Dedup on (src_ip, attack_type) within DEDUP_WINDOW_SECS
+2. Dedup on (src_ip, attack_type, triggered rules) within DEDUP_WINDOW_SECS
 3. Writer thread: GeoIP lookup (src_ip), MITRE ATT&CK mapping, JA3 fields
-4. Writer thread: suppression rule check → discard if matched (logged as [SUPPRESSED])
+4. Writer thread: suppression rule check → discard if matched (logged as [SUPPRESSED]) and give the dedup slot back
     ↓
 SQLite / PostgreSQL INSERT
 ```
@@ -25,7 +25,7 @@ EnsembleResult
 1. IP allowlist skip / blocklist escalate (before scoring)
 2. Confidence decay on the score
 3. GeoIP lookup, MITRE ATT&CK mapping
-4. Dedup on (src_ip, attack_type)
+4. Dedup on (src_ip, attack_type, triggered rules)
 5. Suppression rule check         → discard if matched
 6. Incident correlation check     → auto-create incident if threshold met
     ↓

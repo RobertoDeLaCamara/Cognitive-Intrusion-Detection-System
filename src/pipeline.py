@@ -141,6 +141,7 @@ def _write_alert(item) -> None:
     from .api.models import Alert
     record, scores, result, severity, triggered, ja3_info, payload_matches, *rest = item
     flow_vec = rest[0] if rest else None
+    dedup = rest[1] if len(rest) > 1 else None
     session = _SessionLocal()
     try:
         rule = _suppressing_rule(session, record, scores, severity)
@@ -152,6 +153,8 @@ def _write_alert(item) -> None:
                 record.src_ip, record.dst_ip, record.key[3] or "-", result.score,
                 scores.attack_type, rule.id,
             )
+            if dedup is not None:
+                _release_dedup(*dedup)
             return
         from .enrichment.geoip import lookup as geoip_lookup
         from .enrichment.mitre import enrich as mitre_enrich
@@ -243,10 +246,17 @@ def _start_writer():
     _writer_thread.start()
 
 
-def _persist_alert(record, scores, result, severity, triggered, ja3_info=None, payload_matches=None, flow_vec=None):
+def _persist_alert(record, scores, result, severity, triggered, ja3_info=None, payload_matches=None, flow_vec=None,
+                   dedup=None):
+    """Queue an alert for the writer thread.
+
+    ``dedup`` is the ``(key, stamp)`` this alert took in the dedup cache; the writer gives
+    the slot back when a suppression rule drops the alert (see _release_dedup).
+    """
     _start_writer()
     try:
-        _alert_queue.put_nowait((record, scores, result, severity, triggered, ja3_info, payload_matches, flow_vec))
+        _alert_queue.put_nowait((record, scores, result, severity, triggered, ja3_info, payload_matches, flow_vec,
+                                 dedup))
     except queue.Full:
         logger.warning("Alert queue full — dropping alert for %s", record.src_ip)
 
@@ -409,6 +419,22 @@ def _is_duplicate_alert(dedup_key: tuple) -> bool:
     return False
 
 
+def _release_dedup(dedup_key: tuple, stamp: Optional[float]) -> None:
+    """Give back a dedup slot taken by an alert that a suppression rule then dropped.
+
+    Without this a suppressed flow (e.g. a known monitoring probe) hid every later alert
+    with the same key for DEDUP_WINDOW_SECS: in cnds-red-team killchain-01 the first
+    port_scan-tagged flow was a blackbox probe suppressed by rule #8, and the real scan
+    behind it was folded away. Only the slot this alert took is released; one taken
+    since by a newer alert is kept.
+    """
+    if stamp is None:
+        return
+    with _dedup_lock:
+        if _dedup_cache.get(dedup_key) == stamp:
+            del _dedup_cache[dedup_key]
+
+
 def _log_alert(record: FlowRecord, scores: EngineScores, result, triggered: List[str], ja3_info: Optional[dict]) -> None:
     parts = [
         f"src={record.src_ip}",
@@ -502,8 +528,12 @@ def on_flow_complete(
         return
 
     severity = severity_from_score(result.score, scores.attack_type)
-    if _is_duplicate_alert(alert_dedup_key(record.src_ip, scores.attack_type, triggered)):
+    dedup_key = alert_dedup_key(record.src_ip, scores.attack_type, triggered)
+    if _is_duplicate_alert(dedup_key):
         return
+    with _dedup_lock:
+        stamp = _dedup_cache.get(dedup_key)
 
     _log_alert(record, scores, result, triggered, ja3_info)
-    _persist_alert(record, scores, result, severity, triggered, ja3_info, payload_matches, flow_vec=flow_vec)
+    _persist_alert(record, scores, result, severity, triggered, ja3_info, payload_matches, flow_vec=flow_vec,
+                   dedup=(dedup_key, stamp))

@@ -75,6 +75,18 @@ class EnsembleScorer:
         "baseline":        WEIGHT_BASELINE,
     }
 
+    def has_weight(self, engine: str) -> bool:
+        """True if ``engine`` can contribute to any blend.
+
+        An engine whose base weight is 0 and that no ATTACK_TYPE_WEIGHTS
+        override lifts above 0 never changes the score, so callers can skip it
+        (and keep its raw score out of stored alerts and the dashboard).
+        """
+        if self._BASE_WEIGHTS.get(engine, 0.0) > 0:
+            return True
+        return any(float(o.get(engine, 0.0)) > 0 for o in ATTACK_TYPE_WEIGHTS.values()
+                   if isinstance(o, dict))
+
     def _get_weights(self, attack_type: Optional[str]) -> Dict[str, float]:
         """Return base weights, overridden by attack-type-specific weights if configured."""
         if not is_benign(attack_type) and attack_type in ATTACK_TYPE_WEIGHTS:

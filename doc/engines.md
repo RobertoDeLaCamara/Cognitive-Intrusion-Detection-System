@@ -226,6 +226,7 @@ The buffer must be full (20 completed flows from the same IP) before the LSTM pr
 - Needs normal-traffic host vectors; no labels.
 - The repository has no standalone LSTM training script. `scripts/generate_demo_models.py` writes a demo `lstm_autoencoder.pt` and `lstm_config.json` from synthetic data, and the live baseline pipeline (`WindowTrainer`, see [unsupervised.md](unsupervised.md)) trains its own LSTM for the baseline engine.
 - `models/lstm_config.json` ships with the repo; the weights file does not.
+- With weight 0 (`WEIGHT_LSTM=0` and no `ATTACK_TYPE_WEIGHTS` override above 0) the engine is not run at all: its score is `None`, it is absent from `active_engines` and from the alert's `engine_scores`. Use this when only the demo weights are deployed: they saturate at 1.0 on real traffic.
 
 ---
 

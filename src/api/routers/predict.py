@@ -80,7 +80,7 @@ async def predict(body: PredictRequest, db: AsyncSession = Depends(get_db)):
         scores.isolation_forest = _iforest.anomaly_score(host_vec)
 
     # LSTM (needs host features in per-IP buffer)
-    if host_vec is not None and _lstm.is_available:
+    if host_vec is not None and _lstm.is_available and _ensemble.has_weight("lstm"):
         _lstm.update(body.src_ip, host_vec)
         scores.lstm = _lstm.anomaly_score(body.src_ip)
 
@@ -162,7 +162,7 @@ async def predict(body: PredictRequest, db: AsyncSession = Depends(get_db)):
             engine_scores={
                 "supervised":       scores.supervised,
                 "isolation_forest": scores.isolation_forest,
-                "lstm":             scores.lstm,
+                **({"lstm": scores.lstm} if scores.lstm is not None else {}),
                 "rules":            scores.rules,
             },
             triggered_rules=scores.triggered_rules,

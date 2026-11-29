@@ -70,6 +70,7 @@ to Random Forest.
 - **Models:** `models/lstm_autoencoder.pt` + `models/lstm_config.json`
 - **Input:** Time-series of 18 host features per IP, buffered over a sliding window of `sequence_length` vectors (20 in the bundled `lstm_config.json`).
 - **Output:** Reconstruction MSE divided by the stored threshold, capped at 1.0; `0.0` until the per-IP buffer is full.
+- **Skipped at weight 0:** with `WEIGHT_LSTM=0` (as in `.env.example`) and no `ATTACK_TYPE_WEIGHTS` override above 0, the engine is not run; its score is `None` and it is left out of `active_engines` and of the alert's `engine_scores`. The demo weights from `scripts/generate_demo_models.py` saturate at 1.0 on real traffic, so keep the weight at 0 unless you train the LSTM on your own data.
 - **Detects:** Slow/low attacks, gradual behaviour drift, C2 beaconing, and other temporal anomalies that single-snapshot engines miss.
 
 ## Rules Engine

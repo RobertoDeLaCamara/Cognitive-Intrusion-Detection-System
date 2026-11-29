@@ -481,7 +481,7 @@ def markdown_report(agg: EvalResult, files: List[str], threshold: float) -> str:
         lines += ["Baseline engine not loaded (set MLFLOW_TRACKING_URI to the MLflow that holds "
                   "`cnds-unsupervised-baseline`). Without it the scorer redistributes its weight "
                   "onto the other engines, so scores are NOT comparable with a deployment that has it.", ""]
-    lines += ["Not covered: threat-intel boosts, per-(src, type) dedup, suppression rules.", ""]
+    lines += ["Not covered: threat-intel boosts, per-(src, type, rules) dedup, suppression rules.", ""]
     lines += ["## Recall per attack class", "", "| Class | Flows | Detected | Recall | Rules that fired |", "|---|---|---|---|---|"]
     for label, d in agg.per_class().items():
         rules_txt = ", ".join(f"{r} ({n})" for r, n in d["top_rules"].items()) or "none"

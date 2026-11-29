@@ -117,7 +117,7 @@ See [`doc/unsupervised.md`](doc/unsupervised.md) for the full developer referenc
 
 ### MITRE ATT&CK Mapping
 
-Every alert is automatically enriched with [MITRE ATT&CK](https://attack.mitre.org/) technique IDs. Mappings cover 14 CIC-IDS2017-style attack labels (e.g. `DoS Hulk`, `PortScan`, `Web Attack – XSS`) and 11 rule triggers (including `malicious_ja3`). Techniques are deduplicated when multiple sources map to the same ID. The UNSW-NB15 classes the FT-Transformer actually emits (`Exploits`, `Fuzzers`, `Reconnaissance`, ...) have no entry, except `DoS`, which partial-matches the first `DoS *` key; for those alerts only the rule-based techniques are attached.
+Every alert is automatically enriched with [MITRE ATT&CK](https://attack.mitre.org/) technique IDs. Mappings cover 14 CIC-IDS2017-style attack labels (e.g. `DoS Hulk`, `PortScan`, `Web Attack – XSS`) and 14 rule triggers (including `malicious_ja3`). Techniques are deduplicated when multiple sources map to the same ID. The UNSW-NB15 classes the FT-Transformer actually emits (`Exploits`, `Fuzzers`, `Reconnaissance`, ...) have no entry, except `DoS`, which partial-matches the first `DoS *` key; for those alerts only the rule-based techniques are attached.
 
 Example alert payload:
 ```json
@@ -730,6 +730,7 @@ Copy `.env.example` to `.env` and adjust as needed.
 │   ├── mlflow_registry.py       # Unified MLflow model registry
 │   ├── timeutils.py             # utcnow(): naive-UTC helper for DateTime columns
 │   ├── labels.py                # is_benign(): benign-label helper
+│   ├── dedup.py                 # alert_dedup_key(): (src_ip, attack_type, triggered rules)
 │   ├── failure_streak.py        # Log the first failure of a streak, then stay quiet until recovery
 │   ├── model_integrity.py       # SHA-256 manifest check before loading pickle models
 │   ├── version.py               # Package version
@@ -747,12 +748,15 @@ Copy `.env.example` to `.env` and adjust as needed.
 │   │   ├── host_extractor.py    # 18 per-IP host features
 │   │   ├── payload_analyzer.py  # Regex pattern matching + numeric payload features
 │   │   ├── ja3.py               # JA3 TLS fingerprint extraction
+│   │   ├── scan_tracker.py      # Host-level port_scan / brute_force / dns_burst trackers
+│   │   ├── transformers.py      # sklearn transformers of the RF pipeline (clip, selective log1p)
 │   │   └── utils.py             # Shared utilities (byte entropy, etc.)
 │   ├── engines/
 │   │   ├── protocol.py          # DetectionEngine interface (Protocol)
 │   │   ├── registry.py          # Shared engine singletons (FT preferred, RF fallback)
 │   │   ├── supervised.py        # Random Forest wrapper (legacy fallback)
-│   │   ├── ft_transformer_engine.py  # FT-Transformer engine (MLflow → local fallback)
+│   │   ├── ft_transformer_engine.py  # FT-Transformer engine (NPU offload → MLflow → local fallback)
+│   │   ├── hopfield_novelty.py  # Shadow-mode novelty score over the FT-Transformer CLS embedding
 │   │   ├── isolation_forest.py  # Isolation Forest wrapper
 │   │   ├── lstm_autoencoder.py  # LSTM Autoencoder wrapper
 │   │   ├── baseline_engine.py   # Live-trained IF + LSTM baseline engine
@@ -843,10 +847,10 @@ Copy `.env.example` to `.env` and adjust as needed.
     ├── engines/
     │   └── test_baseline_engine.py  # BaselineEngine (28 tests)
     └── unsupervised/
-        └── test_collector.py    # BaselineCollector, CompositeTrigger, ProvenanceMetadata unit tests (43 tests)
+        └── test_collector.py    # BaselineCollector, CompositeTrigger, ProvenanceMetadata unit tests (52 tests)
 ```
 
-`pytest --collect-only -q` reports the current count (about 1,170 tests; a dozen are skipped without `torch` or dataset, and it grows with every change, so this README does not pin an exact number). `pytest.ini` deselects `slow`-marked tests (`tests/unsupervised/test_window_stability.py`), and modules that need `torch` (`test_ft_transformer_engine.py`, `test_window_stability.py`) skip themselves where it is not installed, so those add to the count where `torch` is present.
+`pytest --collect-only -q` reports the current count (about 1,190 tests; a dozen are skipped without `torch` or dataset, and it grows with every change, so this README does not pin an exact number). `pytest.ini` deselects `slow`-marked tests (`tests/unsupervised/test_window_stability.py`), and modules that need `torch` (`test_ft_transformer_engine.py`, `test_window_stability.py`) skip themselves where it is not installed, so those add to the count where `torch` is present.
 
 ---
 

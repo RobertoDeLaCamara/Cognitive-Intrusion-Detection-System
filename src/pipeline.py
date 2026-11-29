@@ -202,7 +202,13 @@ def _suppressing_rule(session, record, scores, severity):
     from .timeutils import utcnow
     if time.time() - _suppress_ts >= _SUPPRESS_TTL:
         try:
-            _suppress_cache = session.query(SuppressionRule).filter(SuppressionRule.expires_at > utcnow()).all()
+            rules = session.query(SuppressionRule).filter(SuppressionRule.expires_at > utcnow()).all()
+            # Detach them while fully loaded: the cache outlives this session, and the
+            # writer's commit would otherwise expire them, so every alert in the next TTL
+            # failed with DetachedInstanceError and was dropped.
+            for r in rules:
+                session.expunge(r)
+            _suppress_cache = rules
         except Exception as e:  # a failed refresh must never drop the alert: keep the stale cache
             logger.warning("Suppression rule refresh failed, using cached rules: %s", e)
             session.rollback()

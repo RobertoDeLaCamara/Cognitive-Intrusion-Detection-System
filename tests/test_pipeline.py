@@ -216,7 +216,7 @@ class TestOnFlowComplete:
         vec = np.zeros(76, dtype=np.float32)
 
         # Pre-populate cache with an old timestamp (window already expired)
-        pipeline._dedup_cache[("10.0.0.12", "unknown")] = time.time() - 9999
+        pipeline._dedup_cache[("10.0.0.12", "unknown", ("icmp_flood",))] = time.time() - 9999
 
         mock_persist = self._run(pipeline, engines, flow=flow, flow_vec=vec)
         mock_persist.assert_called_once()

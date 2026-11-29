@@ -24,6 +24,7 @@ from .config import (
 from .engines.registry import supervised, iforest, lstm, baseline as baseline_engine, rules, ensemble
 from .ensemble.scorer import EngineScores, severity_from_score
 from .features.flow_extractor import FlowRecord, FLOW_FEATURE_NAMES
+from .dedup import alert_dedup_key
 from .labels import is_benign
 from .monitoring.feature_drift import FeatureDriftMonitor
 from .inventory.assets import AssetTracker, flush as flush_assets
@@ -382,7 +383,7 @@ def _score_host_engines(scores: EngineScores, record: FlowRecord, host_vec: Opti
 
 
 def _is_duplicate_alert(dedup_key: tuple) -> bool:
-    """True when the same (src_ip, attack type) fired within DEDUP_WINDOW_SECS.
+    """True when the same key (see src/dedup.py) fired within DEDUP_WINDOW_SECS.
 
     Otherwise records the alert and, every 300 s, drops the expired entries.
     """
@@ -495,7 +496,7 @@ def on_flow_complete(
         return
 
     severity = severity_from_score(result.score, scores.attack_type)
-    if _is_duplicate_alert((record.src_ip, scores.attack_type or "unknown")):
+    if _is_duplicate_alert(alert_dedup_key(record.src_ip, scores.attack_type, triggered)):
         return
 
     _log_alert(record, scores, result, triggered, ja3_info)

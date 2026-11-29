@@ -25,6 +25,7 @@ from ...enrichment.notifications import notify_alert
 from ...enrichment.confidence_decay import apply_decay
 from ...enrichment.ip_lists import is_allowlisted, is_blocklisted
 from ...config import ENSEMBLE_THRESHOLD, DEDUP_WINDOW_SECS
+from ...dedup import alert_dedup_key
 from ...timeutils import utcnow
 
 logger = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ async def predict(body: PredictRequest, db: AsyncSession = Depends(get_db)):
     alert_id = None
     suppression_reason = None
     if result.is_anomaly:
-        dedup_key = (body.src_ip, scores.attack_type or "unknown")
+        dedup_key = alert_dedup_key(body.src_ip, scores.attack_type, scores.triggered_rules)
         now = datetime.now(timezone.utc)
         async with _api_dedup_lock:
             last = _api_dedup.get(dedup_key)

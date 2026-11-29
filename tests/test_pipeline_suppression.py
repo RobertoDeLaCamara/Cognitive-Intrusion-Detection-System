@@ -163,3 +163,38 @@ class TestSrcPortRuleInPipeline:
         other = SimpleNamespace(src_ip="10.0.0.2", dst_ip="10.0.0.1", key=("10.0.0.2", "10.0.0.1", 22, 51922, 6))
         assert pipeline._suppressing_rule(session, reply, sc, "critical") is not None
         assert pipeline._suppressing_rule(session, other, sc, "critical") is None
+
+
+class TestCacheSurvivesWriterCommit:
+    """The writer thread opens one session per alert and commits it.
+
+    The cached rules were loaded in such a session; the commit used to expire them,
+    and the next alert inside the TTL then died with "Instance <SuppressionRule> is
+    not bound to a Session" and was dropped (seen live on raspi-189, 2026-11-29).
+    """
+
+    def test_cached_rules_usable_after_commit_and_close(self):
+        engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(engine)
+        factory = sessionmaker(bind=engine)  # default expire_on_commit=True, like _init_db
+        with factory() as s:
+            s.add(SuppressionRule(src_ip="10.9.9.9", expires_at=utcnow() + timedelta(hours=1)))
+            s.commit()
+        pipeline._suppress_cache, pipeline._suppress_ts = [], 0.0
+        try:
+            rec, sc, sev = _args()
+            first = factory()
+            assert pipeline._suppressing_rule(first, rec, sc, sev) is None  # loads the cache
+            first.add(SuppressionRule(src_ip="10.8.8.8", expires_at=utcnow() + timedelta(hours=1)))
+            first.commit()  # what _write_alert does after persisting an alert
+            first.close()
+
+            second = factory()
+            try:
+                assert pipeline._suppressing_rule(second, rec, sc, sev) is None  # cache hit
+                rec2, sc2, sev2 = _args(src="10.9.9.9")
+                assert pipeline._suppressing_rule(second, rec2, sc2, sev2) is not None
+            finally:
+                second.close()
+        finally:
+            pipeline._suppress_cache, pipeline._suppress_ts = [], 0.0

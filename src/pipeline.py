@@ -168,7 +168,7 @@ def _write_alert(item) -> None:
             engine_scores={
                 "supervised": scores.supervised,
                 "isolation_forest": scores.isolation_forest,
-                "lstm": scores.lstm,
+                **({"lstm": scores.lstm} if scores.lstm is not None else {}),
                 "rules": scores.rules,
                 **({"baseline": scores.baseline} if scores.baseline is not None else {}),
             },
@@ -367,7 +367,9 @@ def _score_host_engines(scores: EngineScores, record: FlowRecord, host_vec: Opti
         return
     if iforest.is_available:
         scores.isolation_forest = iforest.anomaly_score(host_vec)
-    if lstm.is_available:
+    # Zero-weight LSTM is skipped: it cannot move the score, and the shipped demo
+    # model saturates at 1.0 on real traffic, which only misleads analysts.
+    if lstm.is_available and ensemble.has_weight("lstm"):
         lstm.update(record.src_ip, host_vec)
         scores.lstm = lstm.anomaly_score(record.src_ip)
     # Baseline engine: update ring buffer and score before feeding the collector,

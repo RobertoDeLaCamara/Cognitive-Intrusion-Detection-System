@@ -351,9 +351,12 @@ Detects attacks on exposed services from their application logs, which the packe
 | `rules/gitea.yaml` | Shipped rule set: sign-up flood/attempts/success, login brute force/failures, admin panel from an untrusted address, token/SSH key/webhook creation, scanning |
 | `persist.py` | `persist_alert()` stores a `LogAlert` as an `Alert` with `source="logwatch"`, `engine_scores={"logwatch": <score>}` (severity mapped to 0.30/0.60/0.80/1.00), evidence in `payload_matches`, GeoIP and MITRE data, then calls `notify_alert()` (best effort) |
 | `replay.py` | CLI to run log files through the rules without touching the database |
+| `loki.py` | `LokiSource.poll(service)` reads new lines from Loki `query_range` with a per-stream cursor (newest nanosecond + lines seen at it), so overlap, pagination and restarts never double count; `LOGWATCH_LAG_SECS` keeps it off lines the shipper has not delivered yet |
+| `watcher.py` | `LogWatcher.poll_once()` = poll, parse, feed the engine; raises `logwatch_source_unreachable` after 5 failed polls and `logwatch_source_silent` after `LOGWATCH_SILENT_POLLS` empty ones (once each, until data flows again). `run()` loops forever, skips alerts already stored inside the rule cooldown (`already_alerted()`) and never raises |
+| `service.py` | Builds the watcher from `LOKI_*`/`LOGWATCH_*` settings; `logwatch_loop()` is started from the API lifespan when `LOKI_URL` is set |
 
 ### Behaviour
-- `untrusted_only` rules ignore sources inside the trusted networks given to `LogRuleEngine(trusted=...)`.
+- `untrusted_only` rules ignore sources inside `LOGWATCH_TRUSTED_CIDRS` (passed to `LogRuleEngine(trusted=...)`; `--trusted` in replay).
 - The Guardian only acts on `GUARDIAN_ALERT_SOURCES` (default `detector`), so logwatch alerts never block anything.
 - Replay example, to tune thresholds against real logs:
 
@@ -362,7 +365,7 @@ zcat gitea.log.*.gz | python -m src.logwatch.replay --service gitea --tz Europe/
     --trusted 192.168.0.0/16,172.16.0.0/12 -
 ```
 
-- Nothing in `main.py`, `src/pipeline.py` or the API starts a live log watcher, and no `LOGWATCH_*` environment variable is read. The `LOGWATCH_TRUSTED_CIDRS` name in the `rules/gitea.yaml` header comment is not implemented in this repository.
+- Live watching runs inside the API process when `LOKI_URL` is set; see [logwatch-runbook.md](logwatch-runbook.md) for configuration and deployment.
 
 ---
 

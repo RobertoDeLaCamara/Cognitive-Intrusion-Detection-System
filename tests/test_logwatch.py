@@ -266,3 +266,42 @@ def test_replay_function_returns_alerts():
     eng = shipped_engine()
     lines = [LINE.replace("17:13:02", f"17:{m:02d}:00") for m in range(5)]
     assert [a.rule for a in replay(lines, "gitea", eng)] == ["gitea_signup_attempts"]
+
+
+# ── first_seen rules (cnds#57) ────────────────────────────────────────────────
+
+def login_ok(ts, ip=ATTACKER):
+    return ev(ts, ip=ip, status=303)
+
+
+def test_shipped_login_new_ip_alerts_once_per_outside_address():
+    eng = shipped_engine()
+    assert eng.first_seen_rules == ["gitea_login_new_ip"]
+    out = fire(eng, [login_ok(0), login_ok(10), login_ok(10 * 86400)])     # same address, days later too
+    assert [(a.rule, a.key, a.severity) for a in out] == [("gitea_login_new_ip", ATTACKER, "high")]
+    assert [a.rule for a in fire(eng, [login_ok(20, ip=OWNER)])] == ["gitea_login_new_ip"]
+
+
+def test_login_new_ip_ignores_trusted_addresses_and_failed_logins():
+    eng = shipped_engine()
+    assert fire(eng, [login_ok(0, ip="192.168.1.30"), login_ok(1, ip="100.101.102.103")]) == []
+    assert [a.rule for a in fire(eng, [ev(2, status=200)])] == []           # failed login: other rules only
+
+
+def test_mark_known_silences_a_first_seen_rule():
+    eng = shipped_engine()
+    eng.mark_known("gitea_login_new_ip", [ATTACKER, None])
+    eng.mark_known("not_a_first_seen_rule", [OWNER])                        # ignored, no error
+    assert fire(eng, [login_ok(0)]) == []
+    assert len(fire(eng, [login_ok(1, ip=OWNER)])) == 1
+
+
+@pytest.mark.parametrize("extra, message", [
+    ("first_seen: yes-please", "first_seen"),
+    ("group_by: user\nfirst_seen: true", "group_by: ip"),
+])
+def test_invalid_first_seen_rules_are_rejected(tmp_path, extra, message):
+    body = "rules:\n  - name: r\n    service: s\n    match: {path: x}\n    threshold: 1\n    window_secs: 60\n    severity: low\n"
+    body += "".join(f"    {line}\n" for line in extra.split("\n"))
+    with pytest.raises(RuleError, match=message):
+        load_rules(write_rules(tmp_path, body))

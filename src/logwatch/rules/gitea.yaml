@@ -66,6 +66,21 @@ rules:
     untrusted_only: true
     mitre: [{id: T1110, name: Brute Force, tactic: Credential Access}]
 
+  # First successful login from an outside address: a redirect (303) after POST /user/login.
+  # The access log has no user name, so this is per address, not per account. Each address
+  # alerts once, ever (the known set is rebuilt from stored alerts on restart).
+  - name: gitea_login_new_ip
+    service: gitea
+    description: Successful Gitea login from an address never seen before
+    match: {method: POST, path: '^/user/login$', status: 303}
+    group_by: ip
+    threshold: 1
+    window_secs: 60
+    severity: high
+    untrusted_only: true
+    first_seen: true
+    mitre: [{id: T1078, name: Valid Accounts, tactic: Initial Access}]
+
   - name: gitea_admin_untrusted
     service: gitea
     description: Gitea admin panel opened from an untrusted address

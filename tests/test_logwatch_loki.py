@@ -252,6 +252,7 @@ async def test_run_loop_persists_alerts_and_a_restart_does_not_duplicate_them(se
 async def test_run_loop_survives_a_failing_cycle(session_factory):
     class Exploding:
         parsers = {"gitea": None}
+        engine = LogRuleEngine([])
         calls = 0
 
         async def poll_once(self):
@@ -278,3 +279,57 @@ async def test_already_alerted_respects_the_cooldown(session_factory):
         assert not await persist.already_alerted(db, later)             # cooldown over
         other_rule = LogAlert(**{**la.__dict__, "rule": "other"})
         assert not await persist.already_alerted(db, other_rule)
+
+
+# ── first_seen: successful login from a new address (cnds#57) ─────────────────
+
+def login_line(ip, status=303, n=0):
+    return gitea_line(path="/user/login", status=status, ip=ip, n=n)
+
+
+@pytest.mark.asyncio
+async def test_known_keys_reads_first_seen_addresses_from_stored_alerts(session_factory):
+    now = time.time()
+    base = dict(service="gitea", description="d", severity="high", count=1, window_secs=60, first_ts=now, last_ts=now)
+    async with session_factory() as db:
+        await persist.persist_alert(db, LogAlert(rule="gitea_login_new_ip", key=ATTACKER, ip=ATTACKER, **base), notify=False)
+        await persist.persist_alert(db, LogAlert(rule="gitea_recon", key="203.0.113.50", ip="203.0.113.50", **base), notify=False)
+        known = await persist.known_keys(db, ["gitea_login_new_ip", "unused_rule"])
+        assert known == {"gitea_login_new_ip": {ATTACKER}, "unused_rule": set()}
+        assert await persist.known_keys(db, []) == {}
+
+
+@pytest.mark.asyncio
+async def test_new_login_address_alerts_once_and_stays_known_after_a_restart(session_factory):
+    fake, now = FakeLoki(), time.time()
+    fake.add(now - 3600, login_line(ATTACKER))
+    await run_until(make_watcher(fake), session_factory, lambda rows: len(rows) == 1)
+    row = (await stored(session_factory))[0]
+    assert (row.src_ip, row.triggered_rules, row.severity.value) == (ATTACKER, ["gitea_login_new_ip"], "high")
+
+    # restart, and the same address logs in again much later: known from the DB, no new alert;
+    # a different outside address still alerts
+    fake.add(now - 30, login_line(ATTACKER, n=1))
+    fake.add(now - 20, login_line("203.0.113.99", n=2))
+    await run_until(make_watcher(fake), session_factory, lambda rows: len(rows) == 2)
+    await asyncio.sleep(0.2)
+    rows = await stored(session_factory)
+    assert sorted(r.src_ip for r in rows) == sorted([ATTACKER, "203.0.113.99"])
+
+
+@pytest.mark.asyncio
+async def test_watcher_does_not_poll_until_known_addresses_are_loaded(session_factory, monkeypatch):
+    fake = FakeLoki()
+    fake.add(time.time() - 60, login_line(ATTACKER))
+    loki_requests_at_load = []
+    real = persist.known_keys
+
+    async def flaky(db, rules):
+        loki_requests_at_load.append(len(fake.requests))
+        if len(loki_requests_at_load) == 1:
+            raise RuntimeError("db down")
+        return await real(db, rules)
+
+    monkeypatch.setattr(watcher_mod, "known_keys", flaky)
+    await run_until(make_watcher(fake), session_factory, lambda rows: len(rows) == 1)
+    assert loki_requests_at_load == [0, 0]        # failed load retried; Loki untouched until it worked

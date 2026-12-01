@@ -177,7 +177,7 @@ NTFY_TOKEN=            # preferred; or NTFY_USER + NTFY_PASSWORD (a write-only u
 
 ### Log-based detection — logwatch
 
-`src/logwatch/` detects attacks on exposed services from their application logs instead of packets (sign-up floods, login brute force, admin access from unknown addresses). A parser (`gitea.py`) turns access-log lines into events, `engine.py` (`LogRuleEngine`) evaluates declarative sliding-window rules from `rules/*.yaml` (loaded and validated by `rules.py`; shipped set: `rules/gitea.yaml`, eight rules), and `persist.py` stores each hit as an alert with `source="logwatch"` and notifies the usual channels. Event time, not wall-clock time, drives the windows, so replaying an old log yields the same alerts as live watching. Because the Guardian only acts on `GUARDIAN_ALERT_SOURCES` (default `detector`), logwatch alerts never block anything.
+`src/logwatch/` detects attacks on exposed services from their application logs instead of packets (sign-up floods, login brute force, a successful login from an address never seen before, admin access from unknown addresses). A parser (`gitea.py`) turns access-log lines into events, `engine.py` (`LogRuleEngine`) evaluates declarative sliding-window rules from `rules/*.yaml` (loaded and validated by `rules.py`; shipped set: `rules/gitea.yaml`, nine rules), and `persist.py` stores each hit as an alert with `source="logwatch"` and notifies the usual channels. Event time, not wall-clock time, drives the windows, so replaying an old log yields the same alerts as live watching. Because the Guardian only acts on `GUARDIAN_ALERT_SOURCES` (default `detector`), logwatch alerts never block anything.
 
 Tune thresholds against real logs without touching the database:
 

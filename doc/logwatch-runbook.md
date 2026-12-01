@@ -59,6 +59,17 @@ cooldown are not stored again, so restarts do not duplicate alerts.
 
 Each is raised once and re-armed when data flows again.
 
+## New-address logins (`gitea_login_new_ip`)
+
+A successful login (`POST /user/login` answered with a 303 redirect) from an address outside
+`LOGWATCH_TRUSTED_CIDRS` raises a high alert the first time that address is seen, and never
+again for it. The known addresses are the `src_ip` of the stored alerts of this rule, loaded at
+start before any log line is read; if the database is unreachable the watcher retries and does
+not poll Loki meanwhile. To forget an address, delete its alert. The Gitea access log carries no
+user name, so this is per address, not per account, and there is no country check. If you log in
+from outside often, add your public IP to `LOGWATCH_TRUSTED_CIDRS` or acknowledge the first alert
+of each new address.
+
 ## Tuning rules
 
 Rules live in `src/logwatch/rules/*.yaml` (format in [engines.md §5](engines.md)). Test a change

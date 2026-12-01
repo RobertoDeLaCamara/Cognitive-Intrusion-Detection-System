@@ -324,7 +324,7 @@ Message fields: `id`, `src_ip`, `dst_ip`, `ensemble_score`, `severity`, `attack_
 
 ### `GET /metrics`
 
-Registered only when `PROMETHEUS_ENABLED=true` and `prometheus_client` is installed. Open by default; when `METRICS_TOKEN` is set the scraper must send `Authorization: Bearer <token>` (401 otherwise). Main series:
+Registered only when `PROMETHEUS_ENABLED=true` (`prometheus-client` is in `requirements.txt` and the image). Open by default; when `METRICS_TOKEN` is set the scraper must send `Authorization: Bearer <token>` (401 otherwise). Main series:
 
 | Metric | Type | Labels |
 |--------|------|--------|

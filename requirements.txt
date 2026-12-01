@@ -38,8 +38,8 @@ bcrypt>=4.1.0
 mlflow-skinny==3.17.0
 boto3>=1.35,<2
 
-# Optional: Prometheus metrics (Phase 7)
-# prometheus-client>=0.20.0
+# Prometheus metrics: /metrics when PROMETHEUS_ENABLED=true (src/api/metrics.py)
+prometheus-client>=0.20.0,<1
 
 # Optional: OpenTelemetry tracing (Phase 7)
 # opentelemetry-api>=1.22.0

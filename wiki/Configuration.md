@@ -243,6 +243,7 @@ The four `BASELINE_MIN_*` variables are the trigger thresholds; all four must ho
 | `CNDS_API_URL` | dashboard (`dashboard/api_client.py`) | API base URL for the dashboard (default `http://localhost:8000`) |
 | `CNDS_API_KEY` | dashboard | Sent as `X-API-Key`; compose sets it from `API_KEY` |
 | `CNDS_API_USER` / `CNDS_API_PASSWORD` | dashboard | Account used to obtain a JWT from `/api/auth/token` when `JWT_SECRET` is set |
+| `LOG_EXPLORE_URL` | dashboard (`views/alert_detail.py`) | URL template for the log lines of a logwatch alert (e.g. Grafana Explore on Loki); placeholders `{ip}`, `{service}`, `{from_ms}`, `{to_ms}`; empty = no link |
 | `API_KEY` / `CNDS_API_TOKEN` | `scripts/demo_seed.py` | The demo seeder sends `API_KEY` as `X-API-Key` and `CNDS_API_TOKEN` as a Bearer token |
 
 ## Input Drift (supervised model)

@@ -665,6 +665,7 @@ Copy `.env.example` to `.env` and adjust as needed.
 | `TRIAGE_MCP_CONFIG` | _(empty)_ | Agent mode only: MCP config JSON registering the read-only `cnds` server |
 | `POSTGRES_PASSWORD` | _(required for compose)_ | Read by `docker-compose.yml` only; compose refuses to start without it |
 | `CNDS_API_URL` | `http://localhost:8000` | Read by `dashboard/app.py` (set to `http://api:8000` by compose) |
+| `LOG_EXPLORE_URL` | _(empty)_ | Dashboard: URL template for the log lines of a logwatch alert (e.g. Grafana Explore on Loki), with `{ip}`, `{service}`, `{from_ms}`, `{to_ms}` (alert time ± 15 min); empty = no link |
 
 ---
 

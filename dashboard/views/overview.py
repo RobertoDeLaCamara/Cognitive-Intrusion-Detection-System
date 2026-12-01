@@ -48,14 +48,15 @@ def _filters(df: pd.DataFrame) -> dict:
         status = c2.radio("Status", ["All", "Unacknowledged", "Acknowledged"], horizontal=True)
         window = c3.selectbox("Time window", list(WINDOWS), index=2)
         text = c4.text_input("Search", placeholder="IP, attack type, rule or MITRE id (e.g. T1110)")
-        c5, c6, c7 = st.columns(3)
+        c5, c6, c7, c8 = st.columns([3, 3, 3, 2])
         attack_types = c5.multiselect("Attack type", sorted(t for t in df["attack_type"].unique() if t),
                                       placeholder="All")
         engines = c6.multiselect("Dominant engine", sorted(e for e in df["top_engine"].unique() if e),
                                  placeholder="All")
         sources = c7.multiselect("Source", sorted(s for s in df["source"].unique() if s), placeholder="All")
+        logs_only = c8.toggle("Log alerts only", help="Only alerts raised by logwatch from service logs")
     return dict(severities=severities, status=status, text=text, attack_types=attack_types,
-                engines=engines, sources=sources, hours=WINDOWS[window])
+                engines=engines, sources=sources, hours=WINDOWS[window], logs_only=logs_only)
 
 
 def _table(view: pd.DataFrame) -> list:
@@ -110,7 +111,8 @@ def _selection_panel(view: pd.DataFrame, ids: list) -> None:
         row = chosen.iloc[0]
         st.markdown(
             f"**#{row['id']}** · {data.SEVERITY_ICON.get(row['severity'], '')} **{row['severity']}** · "
-            f"{row['attack_type'] or 'rules / anomaly'} · `{row['flow']}` · score {row['ensemble_score']:.2f}"
+            f"{row['attack_type'] or 'rules / anomaly'} · `{row['flow']}`"
+            + ("" if row["source"] == data.LOG_SOURCE else f" · score {row['ensemble_score']:.2f}")
             + (f" · rules: {row['rules']}" if row["rules"] else "")
             + (f" · MITRE: {row['mitre']}" if row["mitre"] else "")
         )

@@ -113,6 +113,9 @@ services:
       - CNDS_API_KEY=${API_KEY:-}
       - CNDS_API_USER=${CNDS_API_USER:-}
       - CNDS_API_PASSWORD=${CNDS_API_PASSWORD:-}
+      # Optional link from a logwatch alert to its log lines, e.g. Grafana Explore on Loki
+      # (placeholders {ip}, {service}, {from_ms}, {to_ms}); empty = no link
+      - LOG_EXPLORE_URL=${LOG_EXPLORE_URL:-}
     depends_on:
       api:
         condition: service_healthy

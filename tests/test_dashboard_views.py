@@ -27,6 +27,16 @@ ALERT = {
 }
 
 
+LOG_ALERT = {
+    **{k: None for k in ALERT}, "id": 8, "timestamp": "2026-10-22T10:05:00", "src_ip": "203.0.113.7",
+    "attack_type": "Gitea login brute force", "severity": "high", "ensemble_score": 0.8,
+    "engine_scores": {"logwatch": 0.8}, "triggered_rules": ["gitea_login_bruteforce"], "acknowledged": False,
+    "source": "logwatch", "src_geo": {"country": "NL"}, "mitre_techniques": [],
+    "payload_matches": ["5 event(s) in 600s for 203.0.113.7 (gitea)",
+                        "2026/10/22 10:04:59 HTTPRequest [I] router: completed POST /user/login for 203.0.113.7:4000, 200 OK"],
+}
+
+
 class Resp:
     def __init__(self, payload, status=200):
         self._payload, self.status_code = payload, status
@@ -36,7 +46,7 @@ class Resp:
 
 
 class FakeApi:
-    def get(self, path, **kw):
+    def _orig_get(self, path, **kw):
         if path == "/api/stats":
             return Resp({"total_alerts": 1, "unacknowledged": 1, "by_severity": {"critical": 1}})
         if path == "/api/alerts/trends":
@@ -47,7 +57,11 @@ class FakeApi:
             return Resp([])
         if path == "/api/alerts/7":
             return Resp(ALERT)
+        if path == "/api/alerts/8":
+            return Resp(LOG_ALERT)
         return Resp({}, 404)
+
+    get = _orig_get
 
     def patch(self, path, **kw):
         return Resp(ALERT)
@@ -112,3 +126,26 @@ def test_alert_detail_handles_unknown_id():
 
 def test_analytics_renders():
     run("analytics.py")
+
+
+def test_alert_detail_renders_a_log_alert_without_flow_sections(monkeypatch):
+    monkeypatch.setenv("LOG_EXPLORE_URL", "https://grafana/explore?ip={ip}&from={from_ms}")
+    at = AppTest.from_file(str(DASHBOARD / "views" / "alert_detail.py"), default_timeout=20)
+    at.session_state["alert_id"] = 8
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any(m.label == "Service" and m.value == "gitea" for m in at.metric)
+    assert not any(m.label == "Ensemble score" for m in at.metric)
+    assert "Raw features" not in [s.value for s in at.subheader]
+    assert any("HTTPRequest" in c.value for c in at.code)
+    assert [b.url for b in at.get("link_button")] == [
+        "https://grafana/explore?ip=203.0.113.7&from=" + str((1792663500 - 900) * 1000)]
+
+
+def test_overview_renders_with_a_log_alert_and_the_logs_only_toggle(monkeypatch):
+    monkeypatch.setattr(FakeApi, "get", lambda self, path, **kw:
+                        Resp([ALERT, LOG_ALERT]) if path == "/api/alerts" else FakeApi.__dict__["_orig_get"](self, path, **kw))
+    at = run("overview.py")
+    assert at.toggle and at.toggle[0].label == "Log alerts only"
+    at.toggle[0].set_value(True).run()
+    assert not at.exception, [e.value for e in at.exception]

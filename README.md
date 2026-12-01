@@ -175,7 +175,7 @@ NTFY_TOPIC=cnds
 NTFY_TOKEN=            # preferred; or NTFY_USER + NTFY_PASSWORD (a write-only user is enough)
 ```
 
-### Log-based detection — logwatch (library + replay tool)
+### Log-based detection — logwatch
 
 `src/logwatch/` detects attacks on exposed services from their application logs instead of packets (sign-up floods, login brute force, admin access from unknown addresses). A parser (`gitea.py`) turns access-log lines into events, `engine.py` (`LogRuleEngine`) evaluates declarative sliding-window rules from `rules/*.yaml` (loaded and validated by `rules.py`; shipped set: `rules/gitea.yaml`, eight rules), and `persist.py` stores each hit as an alert with `source="logwatch"` and notifies the usual channels. Event time, not wall-clock time, drives the windows, so replaying an old log yields the same alerts as live watching. Because the Guardian only acts on `GUARDIAN_ALERT_SOURCES` (default `detector`), logwatch alerts never block anything.
 
@@ -186,7 +186,7 @@ zcat gitea.log.*.gz | python -m src.logwatch.replay --service gitea --tz Europe/
     --trusted 192.168.0.0/16,172.16.0.0/12 -
 ```
 
-> This repository contains no live log tailer: nothing in `main.py`, the pipeline or the API starts logwatch, and no `LOGWATCH_*` variable is read by the code (the `LOGWATCH_TRUSTED_CIDRS` name in `rules/gitea.yaml` comments is not implemented; trusted networks are passed to the engine by the caller, or with `--trusted` in replay).
+Live watching is opt-in: when `LOKI_URL` is set, the API lifespan starts a watcher (`src/logwatch/service.py`) that polls Loki every `LOGWATCH_POLL_SECS` for the streams in `LOGWATCH_STREAMS`, runs them through the parser and rules, and stores the alerts. A per-stream cursor and a cooldown check against stored alerts make restarts and the 24 h backfill idempotent, and the watcher raises one alert of its own when Loki is unreachable or a stream goes silent. Configuration, deployment and rule tuning are in [doc/logwatch-runbook.md](doc/logwatch-runbook.md).
 
 ### Guardian Auto-Response (optional)
 

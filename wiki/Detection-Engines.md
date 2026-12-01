@@ -96,9 +96,9 @@ Payload regex rules are skipped on payloads that look encrypted or compressed (#
 
 - **Package:** `src/logwatch/`
 - **Purpose:** detect attacks on exposed services from their application logs (sign-up floods, login brute force, admin access or token creation from unknown addresses), which the packet pipeline cannot see. It has no ensemble weight and is not listed by `GET /api/engines`.
-- **Parts:** `gitea.py` parses Gitea access-log lines into events; `rules.py` loads and validates the YAML rules; `engine.py` (`LogRuleEngine`) evaluates them with a sliding window per (rule, key) and a per-rule cooldown, using event time rather than the wall clock; `rules/gitea.yaml` ships eight Gitea rules; `persist.py` stores each hit as an alert with `source="logwatch"` (evidence in `payload_matches`) and calls the notification channels; `replay.py` runs log files through the rules without touching the database.
+- **Parts:** `gitea.py` parses Gitea access-log lines into events; `rules.py` loads and validates the YAML rules; `engine.py` (`LogRuleEngine`) evaluates them with a sliding window per (rule, key) and a per-rule cooldown, using event time rather than the wall clock; `rules/gitea.yaml` ships nine Gitea rules, including `gitea_login_new_ip` (first successful login from an outside address, once per address, remembered across restarts); `persist.py` stores each hit as an alert with `source="logwatch"` (evidence in `payload_matches`) and calls the notification channels; `replay.py` runs log files through the rules without touching the database.
 - **Safety:** the Guardian only acts on `GUARDIAN_ALERT_SOURCES` (default `detector`), so logwatch alerts never block anything.
-- **Status:** there is no live log tailer in this repository. Nothing in `main.py`, the pipeline or the API starts logwatch and no `LOGWATCH_*` variable is read; use the replay tool to tune thresholds:
+- **Live mode:** when `LOKI_URL` is set, the API lifespan starts a watcher that polls Loki for the streams in `LOGWATCH_STREAMS`, with a per-stream cursor so restarts never double count, and raises its own alert when Loki is unreachable or a stream goes silent. Configuration and deployment: `doc/logwatch-runbook.md`. Tune thresholds with the replay tool:
 
 ```bash
 zcat gitea.log.*.gz | python -m src.logwatch.replay --service gitea --tz Europe/Madrid \

@@ -102,7 +102,7 @@ Other signals that can add to an alert:
 2. **Supervised engine**: there is no brute-force class in the UNSW-NB15 label set; it may report `Benign` (score 0.0) or another class.
 3. Example blend with the supervised engine at 0.0: `(0.30×0.0 + 0.20×0.67 + 0.10×0.73 + 0.25×0.0) / 0.85 ≈ 0.24` → no alert. A `Benign` supervised vote outweighing anomaly signals is tracked in issue #90; `brute_force` bypasses that blend because it is a critical rule.
 
-For exposed services with application logs, the logwatch rules (`rules/gitea.yaml`: login brute force, sign-up floods) cover this case from the log side, but only through `python -m src.logwatch.replay` today; no live log tailer is wired in.
+For exposed services with application logs, the logwatch rules (`rules/gitea.yaml`: login brute force, sign-up floods) cover this case from the log side, live from Loki when `LOKI_URL` is set (see [logwatch-runbook.md](logwatch-runbook.md)).
 
 ---
 

@@ -2,7 +2,7 @@
 
 import ipaddress
 from collections import deque
-from typing import Deque, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Deque, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from .events import LogAlert, LogEvent
 from .rules import Rule
@@ -33,6 +33,17 @@ class LogRuleEngine:
         self._hits: Dict[Tuple[str, str], Deque[Tuple[float, str]]] = {}
         self._last_alert: Dict[Tuple[str, str], float] = {}
         self._keys_per_rule: Dict[str, int] = {}
+        # first_seen rules: keys that already alerted once and stay silent for good
+        self._known: Dict[str, Set[str]] = {r.name: set() for r in rules if r.first_seen}
+
+    @property
+    def first_seen_rules(self) -> List[str]:
+        return list(self._known)
+
+    def mark_known(self, rule_name: str, keys: Iterable[str]) -> None:
+        """Seed a ``first_seen`` rule with keys that alerted before (e.g. loaded from the DB)."""
+        if rule_name in self._known:
+            self._known[rule_name].update(k for k in keys if k)
 
     def is_trusted(self, ip: Optional[str]) -> bool:
         if not ip:
@@ -59,6 +70,9 @@ class LogRuleEngine:
         return alerts
 
     def _observe(self, rule: Rule, key: str, ev: LogEvent) -> Optional[LogAlert]:
+        known = self._known.get(rule.name)
+        if known is not None and key in known:
+            return None
         slot = (rule.name, key)
         hits = self._hits.get(slot)
         if hits is None:
@@ -70,10 +84,14 @@ class LogRuleEngine:
             hits.popleft()
         if len(hits) < rule.threshold:
             return None
-        last = self._last_alert.get(slot)
-        if last is not None and ev.ts - last < rule.cooldown_secs:
-            return None
-        self._last_alert[slot] = ev.ts
+        if known is not None:
+            known.add(key)
+            self._drop(slot)                 # a known key needs no window any more
+        else:
+            last = self._last_alert.get(slot)
+            if last is not None and ev.ts - last < rule.cooldown_secs:
+                return None
+            self._last_alert[slot] = ev.ts
         return LogAlert(
             rule=rule.name, service=rule.service, description=rule.description,
             severity=rule.severity, key=key, ip=ev.ip, count=len(hits),

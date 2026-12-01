@@ -346,9 +346,9 @@ Detects attacks on exposed services from their application logs, which the packe
 | File | Role |
 |---|---|
 | `gitea.py` | Parses Gitea HTTP access-log lines into `LogEvent`s (`parse_line`); other lines return `None` |
-| `rules.py` | Loads and validates declarative YAML rules (`load_rules`, `RuleError`). A rule has `service`, `match` (`method`, `path` regex, `status`), `group_by` (`ip` or `user`), `threshold`, `window_secs`, `cooldown_secs`, `severity`, optional `untrusted_only` and `mitre` |
+| `rules.py` | Loads and validates declarative YAML rules (`load_rules`, `RuleError`). A rule has `service`, `match` (`method`, `path` regex, `status`), `group_by` (`ip` or `user`), `threshold`, `window_secs`, `cooldown_secs`, `severity`, optional `untrusted_only`, `first_seen` and `mitre`. A `first_seen` rule (needs `group_by: ip`) fires once per address, ever; `cooldown_secs` does not apply |
 | `engine.py` | `LogRuleEngine.feed(event)` keeps a sliding window per (rule, key) and returns a `LogAlert` when the count reaches the threshold. Time comes from the events, not the wall clock. After firing, a (rule, key) stays silent for `cooldown_secs`. Memory is bounded (`MAX_WINDOW_EVENTS` 10,000 per key, `MAX_KEYS_PER_RULE` 50,000) |
-| `rules/gitea.yaml` | Shipped rule set: sign-up flood/attempts/success, login brute force/failures, admin panel from an untrusted address, token/SSH key/webhook creation, scanning |
+| `rules/gitea.yaml` | Shipped rule set: sign-up flood/attempts/success, login brute force/failures, successful login from a new outside address (`gitea_login_new_ip`, `first_seen`), admin panel from an untrusted address, token/SSH key/webhook creation, scanning |
 | `persist.py` | `persist_alert()` stores a `LogAlert` as an `Alert` with `source="logwatch"`, `engine_scores={"logwatch": <score>}` (severity mapped to 0.30/0.60/0.80/1.00), evidence in `payload_matches`, GeoIP and MITRE data, then calls `notify_alert()` (best effort) |
 | `replay.py` | CLI to run log files through the rules without touching the database |
 | `loki.py` | `LokiSource.poll(service)` reads new lines from Loki `query_range` with a per-stream cursor (newest nanosecond + lines seen at it), so overlap, pagination and restarts never double count; `LOGWATCH_LAG_SECS` keeps it off lines the shipper has not delivered yet |
@@ -356,6 +356,7 @@ Detects attacks on exposed services from their application logs, which the packe
 | `service.py` | Builds the watcher from `LOKI_*`/`LOGWATCH_*` settings; `logwatch_loop()` is started from the API lifespan when `LOKI_URL` is set |
 
 ### Behaviour
+- `first_seen` rules remember the addresses that already alerted (`LogRuleEngine.mark_known`). In live mode the watcher rebuilds that set from the stored alerts of the rule (`persist.known_keys()`) before it reads any log line, so a restart or the backfill never alerts on a known address again. Replay starts with an empty set.
 - `untrusted_only` rules ignore sources inside `LOGWATCH_TRUSTED_CIDRS` (passed to `LogRuleEngine(trusted=...)`; `--trusted` in replay).
 - The Guardian only acts on `GUARDIAN_ALERT_SOURCES` (default `detector`), so logwatch alerts never block anything.
 - Replay example, to tune thresholds against real logs:

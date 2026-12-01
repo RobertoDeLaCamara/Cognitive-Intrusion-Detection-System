@@ -17,6 +17,11 @@ and fires when the count reaches ``threshold``. Example::
 ``match`` is one condition or a list of conditions (any may match). A condition may set
 ``method`` (string or list), ``path`` (regex searched in the path, query excluded) and
 ``status`` (int or list). ``untrusted_only: true`` ignores events from trusted networks.
+
+``first_seen: true`` makes a rule fire once per source IP, ever: the first time an address
+reaches the threshold it alerts, and after that it is known and stays silent. The watcher
+rebuilds the set of known addresses from the stored alerts of that rule, so a restart does not
+alert again. It needs ``group_by: ip``; ``cooldown_secs`` is ignored.
 """
 
 import re
@@ -68,6 +73,7 @@ class Rule:
     cooldown_secs: int
     severity: str
     untrusted_only: bool = False
+    first_seen: bool = False
     mitre: List[Dict[str, str]] = field(default_factory=list)
 
     def matches(self, ev: LogEvent) -> bool:
@@ -118,11 +124,16 @@ def _rule(raw: Dict[str, Any], source: str) -> Rule:
     if not raw["match"]:
         raise RuleError(f"{where}: 'match' must have at least one condition (an empty match never fires)")
     conditions = tuple(_condition(c, where) for c in _as_list(raw["match"]))
+    first_seen = raw.get("first_seen", False)
+    if not isinstance(first_seen, bool):
+        raise RuleError(f"{where}: 'first_seen' must be true or false")
+    if first_seen and group_by != "ip":
+        raise RuleError(f"{where}: 'first_seen' rules must use group_by: ip")
     return Rule(
         name=name, service=str(raw["service"]), description=str(raw.get("description") or name),
         conditions=conditions, group_by=group_by, threshold=raw["threshold"],
         window_secs=raw["window_secs"], cooldown_secs=cooldown, severity=raw["severity"],
-        untrusted_only=bool(raw.get("untrusted_only", False)),
+        untrusted_only=bool(raw.get("untrusted_only", False)), first_seen=first_seen,
         mitre=[dict(t) for t in raw.get("mitre", [])],
     )
 

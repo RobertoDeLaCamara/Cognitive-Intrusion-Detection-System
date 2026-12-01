@@ -11,7 +11,7 @@ from ..api import metrics
 from .engine import LogRuleEngine
 from .events import LogAlert, LogEvent
 from .loki import LokiError, LokiSource
-from .persist import already_alerted, persist_alert
+from .persist import already_alerted, known_keys, persist_alert
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +79,17 @@ async def run(watcher: LogWatcher, session_factory: Callable[[], AsyncSession], 
     """Poll forever. Never raises: a bad poll or a DB hiccup is logged and retried next tick."""
     stop = stop or asyncio.Event()
     logger.info("logwatch started: services=%s every %ds", list(watcher.parsers), poll_secs)
+    primed = not watcher.engine.first_seen_rules
     while not stop.is_set():
         try:
+            if not primed:
+                # Load the addresses first_seen rules already alerted on before reading any log
+                # line, or the backfill would alert on all of them again. Retried until it works.
+                async with session_factory() as db:
+                    for rule, keys in (await known_keys(db, watcher.engine.first_seen_rules)).items():
+                        watcher.engine.mark_known(rule, keys)
+                        logger.info("logwatch: %s knows %d address(es)", rule, len(keys))
+                primed = True
             alerts = await watcher.poll_once()
             if alerts:
                 async with session_factory() as db:

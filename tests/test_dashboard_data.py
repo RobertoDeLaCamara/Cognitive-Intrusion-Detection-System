@@ -105,3 +105,42 @@ def test_geo_status_ok_when_something_is_located():
 
 def test_geo_status_bad_ip_is_not_public():
     assert data.geo_status([_geo_alert("not-an-ip")])[0] == "private_only"
+
+
+# ── logwatch alerts (cnds#58) ────────────────────────────────────────────────
+
+def log_alert(id, rule="gitea_login_bruteforce", src_ip="203.0.113.7", **kw):
+    return alert(id, src_ip=src_ip, dst_ip=None, src_port=None, dst_port=None, source="logwatch",
+                 attack_type="Gitea login brute force", engine_scores={"logwatch": 0.8},
+                 triggered_rules=[rule], mitre_techniques=[], **kw)
+
+
+def test_log_alert_flow_names_the_service_instead_of_a_destination():
+    df = data.alerts_to_frame([log_alert(1), alert(2)])
+    assert df.loc[0, "flow"] == "203.0.113.7 → gitea (logs)"
+    assert df.loc[1, "flow"] == "10.0.0.1:4444 → 10.0.0.2:22"
+
+
+def test_log_service_from_rule_name_and_from_health_alerts():
+    assert data.log_service(log_alert(1)) == "gitea"
+    assert data.log_service(log_alert(2, rule="logwatch_source_silent", src_ip="gitea")) == "gitea"
+    assert data.log_service(log_alert(3, rule="norule")) == "norule"
+    assert data.log_service({"source": "logwatch"}) == ""
+
+
+def test_logs_only_filter_keeps_logwatch_alerts():
+    df = data.alerts_to_frame([log_alert(1), alert(2), alert(3, source="api")])
+    assert list(data.apply_filters(df, logs_only=True)["id"]) == [1]
+    assert len(data.apply_filters(df)) == 3
+
+
+def test_log_explore_url_fills_placeholders_and_keeps_other_braces():
+    a = log_alert(1, src_ip="2001:db8::1")
+    ts_ms = int(pd.Timestamp(a["timestamp"]).timestamp() * 1000)
+    template = 'https://g/explore?left={"expr":"{container=\\"x\\"} |= `{ip}`"}&svc={service}&from={from_ms}&to={to_ms}'
+    url = data.log_explore_url(a, template)
+    assert "`2001%3Adb8%3A%3A1`" in url and "svc=gitea" in url
+    assert f"from={ts_ms - 15 * 60_000}" in url and f"to={ts_ms + 15 * 60_000}" in url
+    assert '{"expr":"{container=\\"x\\"}' in url                          # non-placeholder braces untouched
+    assert data.log_explore_url(a, "") == ""
+    assert data.log_explore_url({**a, "timestamp": None}, template) == ""

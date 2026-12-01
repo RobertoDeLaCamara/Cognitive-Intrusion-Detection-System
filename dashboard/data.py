@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import quote
 
 import pandas as pd
 
@@ -16,6 +17,48 @@ FRAME_COLUMNS = [
     "attack_type", "ensemble_score", "top_engine", "rules", "mitre", "tactics", "country",
     "asset", "source", "acknowledged", "label", "incident_id", "notes",
 ]
+
+
+LOG_SOURCE = "logwatch"                  # alerts raised from service logs, not from a flow
+LOG_HEALTH_PREFIX = "logwatch_source_"   # the watcher's own "cannot read the logs" alerts
+
+
+def is_log_alert(alert: Dict[str, Any]) -> bool:
+    return (alert.get("source") or "") == LOG_SOURCE
+
+
+def log_service(alert: Dict[str, Any]) -> str:
+    """Service a logwatch alert is about. Rules are named ``<service>_<what>``; the watcher's
+    health alerts store the service as the alert key (``src_ip``)."""
+    rules = alert.get("triggered_rules") or []
+    rule = rules[0] if rules else ""
+    if rule.startswith(LOG_HEALTH_PREFIX):
+        return str(alert.get("src_ip") or "")
+    return rule.split("_", 1)[0] if "_" in rule else rule
+
+
+def log_explore_url(alert: Dict[str, Any], template: str, margin_minutes: int = 15) -> str:
+    """Fill a log-explorer URL template for a logwatch alert ('' without a template).
+
+    Placeholders: ``{ip}``, ``{service}``, ``{from_ms}`` and ``{to_ms}`` (epoch milliseconds,
+    the alert time +- ``margin_minutes``). Values are URL-encoded. Any other braces are left
+    alone, so a Grafana Explore URL with JSON in it works as a template.
+    """
+    if not template:
+        return ""
+    ts = pd.to_datetime(alert.get("timestamp"), utc=True, errors="coerce")
+    if pd.isna(ts):
+        return ""
+    margin = pd.Timedelta(minutes=margin_minutes)
+    values = {
+        "{ip}": quote(str(alert.get("src_ip") or ""), safe=""),
+        "{service}": quote(log_service(alert), safe=""),
+        "{from_ms}": str(int((ts - margin).timestamp() * 1000)),
+        "{to_ms}": str(int((ts + margin).timestamp() * 1000)),
+    }
+    for key, value in values.items():
+        template = template.replace(key, value)
+    return template
 
 
 def _geo_country(geo: Any) -> str:
@@ -65,6 +108,8 @@ def geo_status(alerts: Iterable[Dict[str, Any]]) -> Tuple[str, Dict[str, int]]:
 
 
 def _flow(row: Dict[str, Any]) -> str:
+    if is_log_alert(row):
+        return f"{row.get('src_ip') or '?'} → {log_service(row) or '?'} (logs)"
     src = f"{row.get('src_ip') or '?'}"
     if row.get("src_port"):
         src += f":{row['src_port']}"
@@ -124,9 +169,12 @@ def apply_filters(
     engines: Optional[List[str]] = None,
     sources: Optional[List[str]] = None,
     hours: Optional[int] = None,
+    logs_only: bool = False,
     now: Optional[pd.Timestamp] = None,
 ) -> pd.DataFrame:
     """Filter the alert frame. `status` is All | Unacknowledged | Acknowledged.
+
+    `logs_only` keeps only logwatch alerts (a shortcut for `sources=["logwatch"]`).
 
     `text` matches case-insensitively against IPs, attack type, rules and MITRE ids.
     """
@@ -143,6 +191,8 @@ def apply_filters(
         out = out[out["top_engine"].isin(engines)]
     if sources:
         out = out[out["source"].isin(sources)]
+    if logs_only:
+        out = out[out["source"] == LOG_SOURCE]
     if hours:
         now = now if now is not None else pd.Timestamp.now(tz="UTC")
         out = out[out["timestamp"] >= now - pd.Timedelta(hours=hours)]

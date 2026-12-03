@@ -360,3 +360,26 @@ def test_eval_triage_counts_ungrounded_annotations():
         ("tp", "likely_malicious", "ok", None, 0.01, 900),      # 6-tuple still accepted
     ]
     assert mod.compute(rows)["ungrounded"] == 1
+
+
+def _eval_triage_module():
+    import importlib.util
+    import pathlib
+    path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "eval_triage.py"
+    spec = importlib.util.spec_from_file_location("eval_triage_labels", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.mark.parametrize("notes,label,expected", [
+    (None, "tp", "tp"),
+    ("bulk-ack 2026-11-29", "fp", "fp"),
+    ("[fp] scanner", "tp", "tp"),          # the label wins over the notes
+    ("[tp] red team", None, "tp"),         # older convention still read
+    ("[FP] monitoring", "unknown", "fp"),
+    ("looked fine", None, None),
+    (None, "unknown", None),
+])
+def test_eval_triage_label_comes_from_alert_label_first(notes, label, expected):
+    assert _eval_triage_module().label_of(notes, label) == expected

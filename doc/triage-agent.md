@@ -167,8 +167,10 @@ the only writer, and it writes only `triage_annotations`.
 
 ## Measuring it
 
-Ground truth comes from you: when you acknowledge an alert, start its notes
-with `[tp]` or `[fp]`. Then:
+Ground truth comes from you: the alert's `label` (`tp` or `fp`), set from the
+dashboard or with `PATCH /api/alerts/{id}`; cnds-red-team `label` sets `tp` on
+the alerts of a campaign. An alert without a label still counts when its notes
+start with `[tp]` or `[fp]`. Then:
 
 ```bash
 python scripts/eval_triage.py            # table

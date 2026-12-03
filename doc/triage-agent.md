@@ -122,6 +122,36 @@ Invalid output or a backend failure is stored too (`status` =
 visible and are not retried in a loop. Re-run a specific alert with
 `--alert-id`.
 
+## Local model backend (Ollama)
+
+`TRIAGE_BACKEND=ollama` sends the same workflow-mode prompt to a local model
+through Ollama's `/api/chat`, with `OUTPUT_SCHEMA` as `format` (Ollama's
+structured outputs), temperature 0 and no tools. Alert data never leaves the
+host that runs Ollama, and there is no API key or per-call cost, so
+`TRIAGE_DAILY_BUDGET_USD` does not limit it: `TRIAGE_BATCH_SIZE` does. Agent
+mode is refused. The answer goes through the same schema validation, guards and
+grounding check as Claude's. `num_ctx` and `keep_alive` are never sent, so the
+request does not reload a model the server keeps resident; the prompt is about
+1,600 tokens.
+
+First side-by-side run (raspi-189, 2026-12-03, three labelled alerts, workflow
+mode):
+
+| Alert | Label | Claude Opus 5.5 | gemma4:12b |
+|---|---|---|---|
+| 951 `dns_burst` from the red team | tp | needs_human 0.6 | likely_malicious 0.95 |
+| 970 `port_scan` + `brute_force` from the red team | tp | needs_human 0.6 | **likely_benign 0.95**, `no_action` |
+| 158 FT-Transformer `Exploits` HIGH, monitoring probe | fp | needs_human 0.6 | needs_human 0.6, `escalate` |
+
+Opus deferred every alert and said it treated the analyst notes as untrusted.
+gemma4:12b answered in 7–9 s at no cost, but took the notes at face value: on
+alert 970 the note "cnds-red-team killchain-01 rerun" made it call a real port
+scan and brute force "authorized testing" with confidence 0.95. That is the
+injection path this agent is built to resist, with a field the prompt marks as
+untrusted. Three alerts are not a measurement; the full evaluation (#152)
+must withhold the notes from the context (they also leak the label) and
+compare both backends on the same sample.
+
 ## Cost control
 
 - Per call: `--max-budget-usd` (`TRIAGE_MAX_USD_PER_ALERT`, default 0.25).

@@ -383,3 +383,96 @@ def _eval_triage_module():
 ])
 def test_eval_triage_label_comes_from_alert_label_first(notes, label, expected):
     assert _eval_triage_module().label_of(notes, label) == expected
+
+
+# ── Ollama backend ───────────────────────────────────────────────────────────
+
+import httpx  # noqa: E402
+
+from src.triage.backends import OllamaBackend  # noqa: E402
+
+
+def _ollama(handler, **kw):
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return OllamaBackend(url="http://ollama.test:11434", client=client, **kw)
+
+
+async def test_ollama_request_carries_schema_no_tools_and_think_false():
+    seen = {}
+
+    def handler(req):
+        seen["path"] = req.url.path
+        seen["body"] = json.loads(req.content)
+        return httpx.Response(200, json={"model": "gemma4:12b", "eval_count": 120,
+                                         "message": {"role": "assistant", "content": json.dumps(GOOD)}})
+
+    res = await _ollama(handler).run("PROMPT", "workflow")
+    body = seen["body"]
+    assert seen["path"] == "/api/chat"
+    assert body["model"] == "gemma4:12b" and body["stream"] is False
+    assert body["format"] == schema.OUTPUT_SCHEMA
+    assert body["think"] is False and body["options"] == {"temperature": 0}
+    assert "tools" not in body and "num_ctx" not in body["options"] and "keep_alive" not in body
+    assert body["messages"] == [{"role": "user", "content": "PROMPT"}]
+    assert res.output == GOOD and res.cost_usd == 0.0 and res.model == "gemma4:12b"
+    assert res.raw["eval_count"] == 120
+
+
+async def test_ollama_think_none_omits_the_field():
+    seen = {}
+
+    def handler(req):
+        seen["body"] = json.loads(req.content)
+        return httpx.Response(200, json={"message": {"content": json.dumps(GOOD)}})
+
+    await _ollama(handler, think=None).run("P", "workflow")
+    assert "think" not in seen["body"]
+
+
+@pytest.mark.parametrize("response,needle", [
+    (httpx.Response(500, text="model not found"), "HTTP 500"),
+    (httpx.Response(200, json={"message": {"content": "not json"}}), "unparseable"),
+    (httpx.Response(200, json={"message": {"content": "[1, 2]"}}), "not a JSON object"),
+])
+async def test_ollama_errors_become_backend_errors(response, needle):
+    res = await _ollama(lambda req: response).run("P", "workflow")
+    assert res.output is None and needle in res.error
+
+
+async def test_ollama_unreachable_and_agent_mode():
+    def boom(req):
+        raise httpx.ConnectError("refused")
+
+    res = await _ollama(boom).run("P", "workflow")
+    assert res.output is None and "unreachable" in res.error
+    res = await _ollama(boom).run("P", "agent")
+    assert "workflow mode only" in res.error
+
+
+async def test_ollama_answer_goes_through_schema_guards_and_grounding(factory):
+    await _seed(factory)
+    invented = {**GOOD, "evidence": [{"source": "alert", "fact": "ensemble_score 0.97"}]}
+
+    def handler(req):
+        return httpx.Response(200, json={"model": "gemma4:12b",
+                                         "message": {"content": json.dumps(invented)}})
+
+    summary = await runner.run_once(factory, _ollama(handler), "workflow", "high", 24, 10, 0.6, 2.0)
+    assert summary.annotated == 1 and summary.ungrounded == 1
+    async with factory() as db:
+        row = (await db.execute(select(TriageAnnotation))).scalars().one()
+    assert row.model == "gemma4:12b" and row.cost_usd == 0.0
+    assert row.model_verdict == "likely_malicious" and row.verdict == "needs_human"
+
+
+def test_cli_picks_the_ollama_backend(monkeypatch):
+    from src import config
+    from src.triage import __main__ as cli
+    monkeypatch.setattr(config, "TRIAGE_BACKEND", "ollama")
+    b = cli._backend(cli._parse_args(["--mode", "workflow"]))
+    assert isinstance(b, OllamaBackend) and b.model == config.TRIAGE_OLLAMA_MODEL
+    with pytest.raises(SystemExit):
+        cli._backend(cli._parse_args(["--mode", "agent"]))
+    monkeypatch.setattr(config, "TRIAGE_BACKEND", "gpt")
+    with pytest.raises(SystemExit):
+        cli._backend(cli._parse_args([]))

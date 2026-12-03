@@ -13,7 +13,7 @@ from dataclasses import asdict
 
 from .. import config
 from ..api.database import AsyncSessionLocal, init_db
-from .backends import ClaudeCLIBackend, StaticBackend
+from .backends import ClaudeCLIBackend, OllamaBackend, StaticBackend
 from .runner import run_once
 
 
@@ -36,6 +36,17 @@ def _backend(args):
             "summary": "Dry run: no model was called.", "evidence": [],
             "recommendation": "no_action",
         })
+    if config.TRIAGE_BACKEND == "ollama":
+        if args.mode != "workflow":
+            raise SystemExit("TRIAGE_BACKEND=ollama supports --mode workflow only")
+        return OllamaBackend(
+            url=config.TRIAGE_OLLAMA_URL,
+            model=config.TRIAGE_OLLAMA_MODEL,
+            think=config.TRIAGE_OLLAMA_THINK,
+            timeout_secs=config.TRIAGE_TIMEOUT_SECS,
+        )
+    if config.TRIAGE_BACKEND != "claude":
+        raise SystemExit(f"TRIAGE_BACKEND must be claude or ollama, got {config.TRIAGE_BACKEND!r}")
     return ClaudeCLIBackend(
         claude_bin=config.TRIAGE_CLAUDE_BIN,
         model=config.TRIAGE_CLAUDE_MODEL,

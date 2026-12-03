@@ -301,6 +301,14 @@ TRIAGE_CLAUDE_MODEL      = os.getenv("TRIAGE_CLAUDE_MODEL", "")   # empty = CLI 
 TRIAGE_CLAUDE_BARE       = os.getenv("TRIAGE_CLAUDE_BARE", "true").lower() == "true"
 # Agent mode only: MCP config JSON that registers the read-only cnds server.
 TRIAGE_MCP_CONFIG        = os.getenv("TRIAGE_MCP_CONFIG", "")
+# Which model answers: "claude" (claude -p, above) or "ollama" (local model, workflow mode only).
+TRIAGE_BACKEND           = os.getenv("TRIAGE_BACKEND", "claude").strip().lower()
+TRIAGE_OLLAMA_URL        = os.getenv("TRIAGE_OLLAMA_URL", "http://127.0.0.1:11434")
+TRIAGE_OLLAMA_MODEL      = os.getenv("TRIAGE_OLLAMA_MODEL", "gemma4:12b")
+# Ollama "think" field: false (default; gemma4/qwen3 otherwise spend thousands of tokens
+# thinking), true, or empty to omit it (models without thinking reject the field).
+_think = os.getenv("TRIAGE_OLLAMA_THINK", "false").strip().lower()
+TRIAGE_OLLAMA_THINK      = None if _think == "" else _think == "true"
 
 # ── Rate limiting (Phase 8) ───────────────────────────────────────────────────
 RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "60"))   # per window

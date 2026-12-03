@@ -10,6 +10,8 @@ of each alert and reports:
   - deferral rate: share of needs_human verdicts
   - precision / recall of likely_malicious on the decided alerts
   - agreement on decided alerts, and how often the policy guards fired
+  - how many ok annotations failed the grounding check (quoted values not in
+    the alert or IP profile; see src/triage/grounding.py)
   - mean cost and latency per annotation
 
 Usage:
@@ -47,7 +49,7 @@ def label_of(notes):
 
 
 def compute(rows):
-    """rows: list of (label, verdict, status, policy_notes, cost_usd, duration_ms)."""
+    """rows: (label, verdict, status, policy_notes, cost_usd, duration_ms[, evidence])."""
     n = len(rows)
     decided = [r for r in rows if r[1] in ("likely_malicious", "likely_benign")]
     tp = sum(1 for r in decided if r[0] == "tp" and r[1] == "likely_malicious")
@@ -66,6 +68,10 @@ def compute(rows):
         "agreement_on_decided": round((tp + tn) / len(decided), 3) if decided else None,
         "invalid_or_error": sum(1 for r in rows if r[2] != "ok"),
         "guards_fired": sum(1 for r in rows if r[3]),
+        "ungrounded": sum(
+            1 for r in rows
+            if len(r) > 6 and not ((r[6] or {}).get("grounding") or {}).get("grounded", True)
+        ),
         "mean_cost_usd": round(sum(costs) / len(costs), 4) if costs else None,
         "mean_latency_ms": int(sum(lat) / len(lat)) if lat else None,
     }
@@ -88,7 +94,7 @@ async def collect(hours):
             )).scalars().first()
             if ann:
                 rows.append((label, ann.verdict, ann.status, ann.policy_notes,
-                             ann.cost_usd, ann.duration_ms))
+                             ann.cost_usd, ann.duration_ms, ann.evidence))
         return len(labelled), rows
 
 

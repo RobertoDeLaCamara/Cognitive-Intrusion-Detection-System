@@ -19,6 +19,7 @@ from ..mcp_server import queries
 from ..mcp_server.queries import QueryError
 from ..timeutils import utcnow
 from .backends import TriageBackend
+from .grounding import check_grounding
 from .policy import apply_guards
 from .prompt import build_prompt
 from .schema import validate
@@ -104,6 +105,8 @@ async def triage_alert(
             row.error = "; ".join(errors)[:1000]
         else:
             stored, notes = apply_guards(clean, context, min_confidence)
+            stored, grounding, g_notes = check_grounding(stored, context)
+            notes = notes + g_notes
             row.status = "ok"
             row.model_verdict = clean["verdict"]
             row.verdict = stored["verdict"]
@@ -114,6 +117,7 @@ async def triage_alert(
                 "facts": stored["evidence"],
                 "mitre_techniques": stored.get("mitre_techniques", []),
                 "missing_information": stored.get("missing_information", []),
+                "grounding": grounding,
             }
             row.policy_notes = notes or None
 
@@ -131,6 +135,7 @@ class RunSummary:
     spent_before_usd: float = 0.0
     spent_this_run_usd: float = 0.0
     verdicts: Dict[str, int] = field(default_factory=dict)
+    ungrounded: int = 0
 
 
 async def run_once(
@@ -168,6 +173,8 @@ async def run_once(
             summary.spent_this_run_usd += row.cost_usd or 0.0
             if row.status == "ok":
                 summary.annotated += 1
+                if not (row.evidence or {}).get("grounding", {}).get("grounded", True):
+                    summary.ungrounded += 1
             else:
                 summary.errors += 1
             summary.verdicts[row.verdict] = summary.verdicts.get(row.verdict, 0) + 1

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Measure how well the triage agent agrees with the analyst.
 
-Ground truth comes from the analyst, not from the model: when you acknowledge
-an alert, start its ``notes`` with ``[tp]`` (real attack) or ``[fp]`` (false
-positive). This script joins those labels with the latest triage annotation
-of each alert and reports:
+Ground truth comes from the analyst, not from the model: the alert's
+``label`` (``tp`` real attack, ``fp`` false positive), set from the dashboard
+or with ``PATCH /api/alerts/{id}`` (cnds-red-team ``label`` sets ``tp`` on
+campaign alerts). Alerts without a label still count when their ``notes``
+start with ``[tp]`` or ``[fp]`` (the older convention). This script joins those
+labels with the latest triage annotation of each alert and reports:
 
   - coverage: labelled alerts that have an annotation
   - deferral rate: share of needs_human verdicts
@@ -37,7 +39,10 @@ from src.api.models import Alert, TriageAnnotation  # noqa: E402
 from src.timeutils import utcnow  # noqa: E402
 
 
-def label_of(notes):
+def label_of(notes, label=None):
+    """``tp`` / ``fp`` from the alert's label, else from a ``[tp]``/``[fp]`` notes prefix."""
+    if label in ("tp", "fp"):
+        return label
     if not notes:
         return None
     head = notes.strip().lower()
@@ -81,9 +86,9 @@ async def collect(hours):
     cutoff = utcnow() - timedelta(hours=hours)
     async with AsyncSessionLocal() as db:
         alerts = (await db.execute(
-            select(Alert).where(Alert.acknowledged.is_(True), Alert.timestamp >= cutoff)
+            select(Alert).where(Alert.timestamp >= cutoff)
         )).scalars().all()
-        labelled = {a.id: label_of(a.notes) for a in alerts if label_of(a.notes)}
+        labelled = {a.id: label_of(a.notes, a.label) for a in alerts if label_of(a.notes, a.label)}
         rows = []
         for alert_id, label in labelled.items():
             ann = (await db.execute(

@@ -302,11 +302,43 @@ def test_invented_values_send_the_verdict_to_a_human(fact, bad):
     assert "-> needs_human" in notes[0]
 
 
-def test_facts_are_checked_against_their_own_section():
-    # 37 is in ip_profile, not in the alert
-    _, ok, _ = grounding.check_grounding(_answer([("ip_profile", "37 alerts in 7 days")]), _CTX)
-    _, bad, _ = grounding.check_grounding(_answer([("alert", "37 alerts in 7 days")]), _CTX)
-    assert ok["grounded"] and not bad["grounded"]
+def test_facts_may_cite_either_section():
+    # 37 is only in ip_profile; the model often compares the two sections in one fact
+    _, a, _ = grounding.check_grounding(_answer([("ip_profile", "37 alerts in 7 days")]), _CTX)
+    _, b, _ = grounding.check_grounding(_answer([("alert", "37 alerts in 7 days")]), _CTX)
+    _, c, _ = grounding.check_grounding(_answer([("alert", "99 alerts in 7 days")]), _CTX)
+    assert a["grounded"] and b["grounded"] and not c["grounded"]
+
+
+# Real answers from the first live run on raspi-189 (2026-12-03) that the first
+# version of the check flagged although every value was in the context.
+_LIVE_CTX = {
+    "alert": {"id": 158, "timestamp": "2026-10-30T21:14:03.120000", "src_ip": "192.168.1.190",
+              "dst_ip": "192.168.1.189", "dst_port": 3002, "ensemble_score": 0.7353141058604942},
+    "ip_profile": {"window_hours": 168, "first_seen": "2026-11-29T15:50:20",
+                   "last_seen": "2026-11-29T18:19:06",
+                   "total_alerts": 15, "acknowledged": 15},
+}
+
+
+@pytest.mark.parametrize("fact", [
+    "Profile window is 2026-11-29 to 2026-11-29, so this alert (2026-10-30) is outside it",
+    "Alert timestamp 2026-10-30 is outside profile first_seen 2026-11-29T15:50:20 / "
+    "last_seen 2026-11-29T18:19:06 (168h window); it likely excludes alert 158",
+    "last seen at 18:19 on 2026-11-29",
+])
+def test_live_false_positives_are_grounded(fact):
+    _, report, _ = grounding.check_grounding(_answer([("ip_profile", fact)]), _LIVE_CTX)
+    assert report["grounded"], report
+
+
+@pytest.mark.parametrize("fact,bad", [
+    ("alert from 2026-11-24", "2026-11-24"),        # a date that is nowhere in the context
+    ("profile started 2026-11-28T15:50:20", "2026-11-28"),
+])
+def test_invented_dates_are_flagged(fact, bad):
+    _, report, _ = grounding.check_grounding(_answer([("ip_profile", fact)]), _LIVE_CTX)
+    assert not report["grounded"] and bad in report["ungrounded"][0]["values"]
 
 
 def test_sources_outside_the_context_are_not_checked():

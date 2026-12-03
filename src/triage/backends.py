@@ -14,8 +14,11 @@ enforced by ``--json-schema``. Least privilege is set on the command line:
   (``.env``, ``CLAUDE.md``) is reachable or loaded;
 * ``--permission-mode dontAsk`` denies anything that would need approval.
 
-Anything that implements :class:`TriageBackend` can replace it (tests use a
-static backend; a local model behind the same contract is a later option).
+Anything that implements :class:`TriageBackend` can replace it. Tests use a
+static backend; :class:`OllamaBackend` runs a local model through Ollama's chat
+API, workflow mode only, with the same output schema enforced by Ollama's
+structured outputs (``format``). It sends no tools and needs no API key, and
+alert data never leaves the host that runs Ollama.
 """
 
 import asyncio
@@ -187,6 +190,80 @@ class ClaudeCLIBackend:
         if proc.returncode != 0 and result.error is None and result.output is None:
             result.error = f"claude exited {proc.returncode}: {stderr.decode(errors='replace')[-300:]}"
         return result
+
+
+class OllamaBackend:
+    """One triage call through Ollama ``/api/chat`` with the output schema as ``format``.
+
+    Workflow mode only: a local model gets the context the runner built and no
+    tools. ``cost_usd`` is 0 (local inference); the daily budget does not limit it,
+    ``TRIAGE_BATCH_SIZE`` does. Context window and model residency are the
+    server's (``OLLAMA_CONTEXT_LENGTH``, ``KEEP_ALIVE``): sending ``num_ctx`` or
+    ``keep_alive`` per request would reload the model, so neither is sent.
+    """
+
+    name = "ollama"
+
+    def __init__(
+        self,
+        url: str = "http://127.0.0.1:11434",
+        model: str = "gemma4:12b",
+        think: Optional[bool] = False,
+        timeout_secs: int = 180,
+        client: Optional[Any] = None,
+    ) -> None:
+        self.url = url.rstrip("/")
+        self.model = model
+        self.think = think          # None = do not send the field (models without thinking)
+        self.timeout_secs = timeout_secs
+        self._client = client       # tests inject an httpx.AsyncClient with a mock transport
+
+    def request_body(self, prompt: str) -> Dict[str, Any]:
+        body: Dict[str, Any] = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": False,
+            "format": OUTPUT_SCHEMA,
+            "options": {"temperature": 0},
+        }
+        if self.think is not None:
+            body["think"] = self.think
+        return body
+
+    async def run(self, prompt: str, mode: str) -> BackendResult:
+        if mode != "workflow":
+            return BackendResult(output=None, model=self.model,
+                                 error="the ollama backend supports workflow mode only")
+        import httpx
+
+        started = time.monotonic()
+        client = self._client or httpx.AsyncClient(timeout=self.timeout_secs)
+        try:
+            resp = await client.post(f"{self.url}/api/chat", json=self.request_body(prompt))
+        except httpx.HTTPError as exc:
+            return BackendResult(output=None, model=self.model, error=f"ollama unreachable: {exc}"[:500],
+                                 duration_ms=int((time.monotonic() - started) * 1000))
+        finally:
+            if self._client is None:
+                await client.aclose()
+        duration = int((time.monotonic() - started) * 1000)
+        if resp.status_code != 200:
+            return BackendResult(output=None, model=self.model, duration_ms=duration,
+                                 error=f"ollama HTTP {resp.status_code}: {resp.text[:300]}")
+        try:
+            payload = resp.json()
+            content = (payload.get("message") or {}).get("content") or ""
+            output = json.loads(content)
+        except (json.JSONDecodeError, ValueError, AttributeError) as exc:
+            return BackendResult(output=None, model=self.model, duration_ms=duration,
+                                 error=f"unparseable ollama output: {exc}")
+        raw = {k: payload.get(k) for k in ("model", "total_duration", "prompt_eval_count",
+                                           "eval_count", "done_reason")}
+        if not isinstance(output, dict):
+            return BackendResult(output=None, model=self.model, duration_ms=duration,
+                                 error="ollama output is not a JSON object", raw=raw)
+        return BackendResult(output=output, model=payload.get("model") or self.model,
+                             cost_usd=0.0, duration_ms=duration, raw=raw)
 
 
 class StaticBackend:

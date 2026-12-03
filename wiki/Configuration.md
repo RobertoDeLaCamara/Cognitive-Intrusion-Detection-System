@@ -234,6 +234,10 @@ The four `BASELINE_MIN_*` variables are the trigger thresholds; all four must ho
 | `TRIAGE_CLAUDE_MODEL` | _(empty)_ | Empty = CLI default |
 | `TRIAGE_CLAUDE_BARE` | `true` | `--bare` needs `ANTHROPIC_API_KEY`; `false` uses the CLI login |
 | `TRIAGE_MCP_CONFIG` | _(empty)_ | Agent mode only: MCP config registering the read-only `cnds` server |
+| `TRIAGE_BACKEND` | `claude` | `claude` (`claude -p`) or `ollama` (local model through Ollama `/api/chat`, workflow mode only, cost 0) |
+| `TRIAGE_OLLAMA_URL` | `http://127.0.0.1:11434` | Ollama server |
+| `TRIAGE_OLLAMA_MODEL` | `gemma4:12b` | Model name on that server |
+| `TRIAGE_OLLAMA_THINK` | `false` | Ollama `think` field: `false`, `true`, or empty to omit it (models without thinking reject it) |
 
 ## Compose and tooling variables
 

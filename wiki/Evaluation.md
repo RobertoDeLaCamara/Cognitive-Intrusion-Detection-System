@@ -132,6 +132,54 @@ from:
 Report recall per class, the false-positive rate, and the engines that were available. A single
 aggregate number hides which attacks are missed.
 
+## 3. Host-level rules: false positives against benign rate
+
+`port_scan`, `brute_force` and `dns_burst` count distinct values in a sliding window, so whether
+benign automation trips them depends on its rate and burstiness, not on anything a model learns.
+`scripts/rate_sweep.py` feeds simulated benign sources (Poisson arrivals by default, `--arrivals
+fixed` for a periodic job) through the same trackers the live pipeline uses
+(`src/features/scan_tracker.py`) and reports, per rate, the share of sources flagged within the
+run and the share of their flows tagged. It sends nothing and needs no model or database;
+thresholds come from `HOST_*` in the environment.
+
+```bash
+python scripts/rate_sweep.py                                   # all rules, default thresholds
+python scripts/rate_sweep.py --rule brute_force --rates 4,6,8 --csv sweep.csv
+```
+
+Default thresholds, 200 sources x 1 h, Poisson arrivals, seed 7 (2026-12-03):
+
+| Rule (threshold) | Benign rate | P(source flagged in 1 h) | Flows tagged |
+|---|---:|---:|---:|
+| `brute_force` (15 conns / 60 s) | 4 conn/min | 0.005 | 0.0003 |
+| | 6 conn/min | 0.385 | 0.022 |
+| | 8 conn/min | 0.990 | 0.148 |
+| `dns_burst` (40 names / 10 s) | 1.5 names/s | 0 | 0 |
+| | 2 names/s | 0.140 | 0.001 |
+| | 2.5 names/s | 1.000 | 0.042 |
+| `port_scan` (15 ports / 60 s) | 14 ports per probe round | 0 | 0 |
+| | 15 ports per probe round | 1.000 | 0.996 |
+
+Read it as an operating envelope:
+
+- **Bursty clients trip well below the nominal rate.** A client opening SSH connections at a mean
+  of 6 per minute (40 % of the threshold) is flagged within an hour 4 times in 10; at 8 per minute
+  (about half the threshold) almost always. Anything that talks to a watched port faster than
+  about 4 connections per minute (Ansible with pipelining off, backup jobs, monitoring that opens
+  a connection per check) belongs in `HOST_BRUTE_ALLOWLIST`. `dns_burst` has the same shape at
+  about half of its nominal 4 names/s.
+- **`port_scan` depends on breadth, not rate.** A monitor that probes up to 14 ports of one host
+  is never flagged however often it runs; at 15 it is flagged on every round. List multi-port
+  probers (blackbox exporter, Uptime Kuma) in `HOST_SCAN_ALLOWLIST`.
+- **At a fixed rate the step is one below the threshold.** The window is inclusive at both ends,
+  so a strictly periodic client at 14 conn/min already shows 15 connections in some 60 s window.
+
+Measured on the live deployment (raspi-189, default `HOST_*`, 2026-10-21 to 2026-12-02, 958
+alerts): every `port_scan`, `brute_force`, `dns_burst` and `syn_scan` alert (11) came from the
+cnds-red-team source 192.168.1.190; none from benign hosts. The detector on raspi-189 sees only
+traffic to and from that host, so this bounds the false positives of its own services, not of
+the whole LAN.
+
 ## Caveats
 
 - Replay uses the engines' scores at the end of each flow; the live detector also dedups per

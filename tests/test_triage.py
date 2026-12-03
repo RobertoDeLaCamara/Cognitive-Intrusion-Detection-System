@@ -249,3 +249,114 @@ def test_triage_package_has_no_actuation_paths():
                     if isinstance(t, ast.Attribute):
                         assert t.attr not in ("acknowledged", "notes", "severity", "incident_id"), (
                             mod.__name__, t.attr)
+
+
+# ── grounding check ──────────────────────────────────────────────────────────
+
+from src.triage import grounding  # noqa: E402
+
+_CTX = {
+    "alert": {
+        "src_ip": "203.0.113.7", "dst_ip": "192.168.1.20", "dst_port": 22,
+        "ensemble_score": 0.8137, "engine_scores": {"rules": 1.0, "iforest": 0.42},
+        "triggered_rules": ["port_scan"], "ja3_hash": "3286e19ea42f587b344ee6865e7d705a",
+        "mitre_techniques": [{"id": "T1046", "name": "Network Service Discovery"}],
+        "timestamp": "2026-12-03T10:15:00",
+    },
+    "ip_profile": {"total_alerts": 37, "acknowledged_alerts": 35},
+}
+
+
+def _answer(facts, techniques=("T1046",), verdict="likely_malicious"):
+    return {**GOOD, "verdict": verdict,
+            "evidence": [{"source": s, "fact": f} for s, f in facts],
+            "mitre_techniques": list(techniques)}
+
+
+@pytest.mark.parametrize("fact", [
+    "ensemble_score 0.8137 from 203.0.113.7 to 192.168.1.20:22",
+    "ensemble score 0.81",           # rounded
+    "ensemble score 81%",            # as a percentage
+    "iforest 0.42, rules 1.0",
+    "2 of 5 engines fired",          # small derived counts are not checked
+    "ja3 3286e19ea42f587b344ee6865e7d705a",  # digits inside a hash are not numbers
+    "seen at 2026-12-03T10:15:00",
+])
+def test_grounded_alert_facts_pass(fact):
+    out, report, notes = grounding.check_grounding(_answer([("alert", fact)]), _CTX)
+    assert report["grounded"] and report["checked"] == 1
+    assert out["verdict"] == "likely_malicious"
+    assert notes == []
+
+
+@pytest.mark.parametrize("fact,bad", [
+    ("ensemble_score 0.93", "0.93"),
+    ("source 198.51.100.9 scanned 40 ports", "198.51.100.9"),
+    ("dst_port 3389", "3389"),
+])
+def test_invented_values_send_the_verdict_to_a_human(fact, bad):
+    out, report, notes = grounding.check_grounding(_answer([("alert", fact)]), _CTX)
+    assert not report["grounded"]
+    assert bad in report["ungrounded"][0]["values"]
+    assert out["verdict"] == "needs_human"
+    assert "-> needs_human" in notes[0]
+
+
+def test_facts_are_checked_against_their_own_section():
+    # 37 is in ip_profile, not in the alert
+    _, ok, _ = grounding.check_grounding(_answer([("ip_profile", "37 alerts in 7 days")]), _CTX)
+    _, bad, _ = grounding.check_grounding(_answer([("alert", "37 alerts in 7 days")]), _CTX)
+    assert ok["grounded"] and not bad["grounded"]
+
+
+def test_sources_outside_the_context_are_not_checked():
+    ans = _answer([("incidents", "incident 4521 opened"), ("config", "threshold 0.65")])
+    out, report, notes = grounding.check_grounding(ans, _CTX)
+    assert report == {"checked": 0, "ungrounded": [], "extra_techniques": [], "grounded": True}
+    assert out["verdict"] == "likely_malicious" and notes == []
+
+
+def test_extra_mitre_technique_is_noted_not_blocking():
+    ans = _answer([("alert", "dst_port 22")], techniques=("T1046", "T1110"))
+    out, report, notes = grounding.check_grounding(ans, _CTX)
+    assert report["extra_techniques"] == ["T1110"]
+    assert out["verdict"] == "likely_malicious"
+    assert "T1110" in notes[0]
+
+
+def test_already_needs_human_keeps_note_without_arrow():
+    ans = _answer([("alert", "score 0.99")], verdict="needs_human")
+    out, _, notes = grounding.check_grounding(ans, _CTX)
+    assert out["verdict"] == "needs_human" and "->" not in notes[0]
+
+
+async def test_runner_stores_grounding_report_and_counts_it(factory):
+    alert_id = await _seed(factory)
+    invented = {**GOOD, "evidence": [{"source": "alert", "fact": "ensemble_score 0.97"}]}
+    summary = await runner.run_once(
+        factory, StaticBackend(output=invented), "workflow", min_severity="high",
+        lookback_hours=24, batch_size=10, min_confidence=0.5, daily_budget_usd=1.0,
+    )
+    assert summary.annotated == 1 and summary.ungrounded == 1
+    async with factory() as db:
+        row = (await db.execute(select(TriageAnnotation))).scalars().one()
+    assert row.alert_id == alert_id
+    assert row.model_verdict == "likely_malicious" and row.verdict == "needs_human"
+    assert row.evidence["grounding"]["ungrounded"][0]["values"] == ["0.97"]
+    assert any("not in the context" in n for n in row.policy_notes)
+
+
+def test_eval_triage_counts_ungrounded_annotations():
+    import importlib.util
+    import pathlib
+    path = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "eval_triage.py"
+    spec = importlib.util.spec_from_file_location("eval_triage", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rows = [
+        ("tp", "likely_malicious", "ok", None, 0.01, 900, {"grounding": {"grounded": True}}),
+        ("fp", "needs_human", "ok", ["x"], 0.01, 900, {"grounding": {"grounded": False}}),
+        ("fp", "likely_benign", "ok", None, 0.01, 900, None),   # older row, no report
+        ("tp", "likely_malicious", "ok", None, 0.01, 900),      # 6-tuple still accepted
+    ]
+    assert mod.compute(rows)["ungrounded"] == 1

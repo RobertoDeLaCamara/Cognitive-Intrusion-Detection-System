@@ -96,6 +96,27 @@ changed in `policy_notes`. `model_verdict` keeps the raw model opinion.
 | Whitelist | `confirm_block` on a Guardian-whitelisted source → `escalate` |
 | Contradiction | `likely_benign` + `confirm_block` → `needs_human` + `escalate` |
 
+### Grounding check
+
+After the guards, `grounding.check_grounding` checks the answer against the
+context the runner built, without calling another model:
+
+- every IPv4 address and every number in an evidence fact tagged `alert` or
+  `ip_profile` must appear in that section of the context (a rounding of a
+  context value, or a 0..1 score quoted as a percentage, counts as present;
+  integers up to 10 are skipped because they are usually derived counts);
+- facts tagged `incidents`, `mitigation`, `suppression` or `config` are not
+  checked: in agent mode they come from tools the runner did not call;
+- ATT&CK techniques the model adds beyond the alert's own
+  `mitre_techniques` (from `enrichment/mitre.py`) are noted, not blocked.
+
+An answer with an ungrounded fact is stored as `needs_human`, with a note in
+`policy_notes`. The report (`checked`, `ungrounded` with the missing values,
+`extra_techniques`, `grounded`) is kept in `evidence.grounding`, the run
+summary prints `ungrounded`, and `scripts/eval_triage.py` reports how many
+labelled annotations failed it. A model that often fails it is quoting from
+memory, not from the data.
+
 Invalid output or a backend failure is stored too (`status` =
 `invalid_output` / `backend_error`, verdict `needs_human`) so failures are
 visible and are not retried in a loop. Re-run a specific alert with

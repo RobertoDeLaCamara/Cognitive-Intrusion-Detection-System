@@ -32,7 +32,7 @@ Grouped by area. `ls tests/` is the authoritative list; a module added later bel
 | Guardian | `test_guardian.py`, `test_guardian_loops.py` | AdGuard backend, whitelist, circuit breaker, block and expiry loops |
 | Logwatch | `test_logwatch.py`, `test_logwatch_persist.py` | Rule loading, sliding-window engine, Gitea parser, alerts stored with `source="logwatch"` |
 | Baseline | `engines/test_baseline_engine.py`, `unsupervised/` | Baseline engine, collector and trigger, training sequences, threshold gate, MLflow registration, evaluation bench, window stability (`slow`, needs `torch`) |
-| MCP and triage | `test_mcp_server.py`, `test_triage.py` | Read-only MCP server, triage agent schema, guards and runner |
+| MCP and triage | `test_mcp_server.py`, `test_triage.py` | Read-only MCP server, triage agent schema, guards, grounding check and runner |
 | Dashboard | `test_dashboard_api_client.py`, `test_dashboard_data.py`, `test_dashboard_views.py` | API client authentication, overview helpers, each view rendering against a fake API |
 | Tooling | `test_siem.py`, `test_pcap_replay.py`, `test_replay_timestamps.py` | CEF syslog forwarder, pcap replay and labelling, capture time instead of wall clock in replay |
 

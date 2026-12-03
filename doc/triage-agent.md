@@ -101,10 +101,12 @@ changed in `policy_notes`. `model_verdict` keeps the raw model opinion.
 After the guards, `grounding.check_grounding` checks the answer against the
 context the runner built, without calling another model:
 
-- every IPv4 address and every number in an evidence fact tagged `alert` or
-  `ip_profile` must appear in that section of the context (a rounding of a
-  context value, or a 0..1 score quoted as a percentage, counts as present;
-  integers up to 10 are skipped because they are usually derived counts);
+- every IPv4 address, date and number in an evidence fact tagged `alert` or
+  `ip_profile` must appear in the alert or the IP profile of the context (both
+  are searched: facts often compare them). Dates are compared as `YYYY-MM-DD`,
+  so a quoted day matches a full timestamp; a rounding of a context value, or a
+  0..1 score quoted as a percentage, counts as present; integers up to 10 are
+  skipped because they are usually derived counts;
 - facts tagged `incidents`, `mitigation`, `suppression` or `config` are not
   checked: in agent mode they come from tools the runner did not call;
 - ATT&CK techniques the model adds beyond the alert's own

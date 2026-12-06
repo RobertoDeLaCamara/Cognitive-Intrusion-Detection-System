@@ -181,6 +181,55 @@ async def test_silent_source_alerts_once_and_rearms_when_data_returns():
     assert [len(x) for x in out] == [0, 0, 1]
 
 
+class FakeClock:
+    """Unix time that tests move by hand; the watcher reads it as UTC."""
+
+    def __init__(self, hhmm: str):
+        h, m = map(int, hhmm.split(":"))
+        self.t = 1_765_000_000 - 1_765_000_000 % 86400 + h * 3600 + m * 60   # some day at hh:mm UTC
+
+    def __call__(self):
+        return self.t
+
+
+@pytest.mark.asyncio
+async def test_quiet_hours_suppress_the_silent_alert_and_restart_the_count_afterwards():
+    fake, clock = FakeLoki(), FakeClock("22:58")
+    w = make_watcher(fake, silent_polls=3, clock=clock,
+                     quiet_hours=watcher_mod.parse_quiet_hours({"gitea": "23:00-07:00"}))
+    assert [len(await w.poll_once()) for _ in range(2)] == [0, 0]   # 2 empty polls before the window
+    clock.t += 2 * 60                                                # 23:00: host switched off
+    for _ in range(8 * 60):                                          # one empty poll a minute all night
+        assert await w.poll_once() == []
+        clock.t += 60
+    assert clock() % 86400 == 7 * 3600                               # 07:00, window over, count restarted
+    assert [len(await w.poll_once()) for _ in range(3)] == [0, 0, 1]  # still silent: full grace, then alert
+
+
+@pytest.mark.asyncio
+async def test_quiet_hours_only_apply_to_their_service_and_window():
+    fake, clock = FakeLoki(), FakeClock("12:00")
+    w = make_watcher(fake, silent_polls=2, clock=clock,
+                     quiet_hours=watcher_mod.parse_quiet_hours({"gitea": "23:00-07:00"}))
+    assert [len(await w.poll_once()) for _ in range(2)] == [0, 1]   # daytime silence still alerts
+
+
+@pytest.mark.parametrize("now,window,inside", [
+    ("23:00", "23:00-07:00", True), ("03:00", "23:00-07:00", True), ("07:00", "23:00-07:00", False),
+    ("22:59", "23:00-07:00", False), ("13:00", "12:00-14:00", True), ("14:00", "12:00-14:00", False),
+])
+def test_in_window_handles_midnight_wrap(now, window, inside):
+    from datetime import time as dtime
+    w = watcher_mod.parse_quiet_hours({"s": window})["s"]
+    assert watcher_mod.in_window(dtime.fromisoformat(now), w) is inside
+
+
+@pytest.mark.parametrize("bad", ["23:00", "23-07", "25:00-07:00", "07:00-07:00", "a-b"])
+def test_parse_quiet_hours_rejects_bad_specs(bad):
+    with pytest.raises(ValueError):
+        watcher_mod.parse_quiet_hours({"gitea": bad})
+
+
 @pytest.mark.asyncio
 async def test_unreachable_source_alerts_after_repeated_failures_once():
     fake = FakeLoki()

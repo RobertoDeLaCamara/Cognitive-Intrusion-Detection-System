@@ -259,6 +259,8 @@ LOGWATCH_BATCH      = int(os.getenv("LOGWATCH_BATCH", "1000"))            # entr
 LOGWATCH_BACKFILL_SECS = int(os.getenv("LOGWATCH_BACKFILL_SECS", "86400"))  # history read on first start (primes the 24 h windows)
 LOGWATCH_LAG_SECS   = int(os.getenv("LOGWATCH_LAG_SECS", "15"))           # ignore the newest seconds: log shippers deliver late
 LOGWATCH_SILENT_POLLS = int(os.getenv("LOGWATCH_SILENT_POLLS", "30"))     # polls with no entries before a "source silent" alert
+LOGWATCH_QUIET_HOURS = _json.loads(os.getenv("LOGWATCH_QUIET_HOURS", "{}"))  # {"gitea": "23:00-07:00"}: expected downtime, no "source silent" alert
+LOGWATCH_QUIET_TZ   = os.getenv("LOGWATCH_QUIET_TZ", "UTC")              # time zone of LOGWATCH_QUIET_HOURS, e.g. Europe/Madrid
 LOGWATCH_RULES_DIR  = os.getenv("LOGWATCH_RULES_DIR", "")                 # empty = the rules shipped in src/logwatch/rules
 # Sources the "untrusted" rules ignore: private ranges, Docker, Tailscale, loopback. Add your own public IPs.
 LOGWATCH_TRUSTED_CIDRS = [c.strip() for c in os.getenv(

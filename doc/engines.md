@@ -352,7 +352,7 @@ Detects attacks on exposed services from their application logs, which the packe
 | `persist.py` | `persist_alert()` stores a `LogAlert` as an `Alert` with `source="logwatch"`, `engine_scores={"logwatch": <score>}` (severity mapped to 0.30/0.60/0.80/1.00), evidence in `payload_matches`, GeoIP and MITRE data, then calls `notify_alert()` (best effort) |
 | `replay.py` | CLI to run log files through the rules without touching the database |
 | `loki.py` | `LokiSource.poll(service)` reads new lines from Loki `query_range` with a per-stream cursor (newest nanosecond + lines seen at it), so overlap, pagination and restarts never double count; `LOGWATCH_LAG_SECS` keeps it off lines the shipper has not delivered yet |
-| `watcher.py` | `LogWatcher.poll_once()` = poll, parse, feed the engine; raises `logwatch_source_unreachable` after 5 failed polls and `logwatch_source_silent` after `LOGWATCH_SILENT_POLLS` empty ones (once each, until data flows again). `run()` loops forever, skips alerts already stored inside the rule cooldown (`already_alerted()`) and never raises |
+| `watcher.py` | `LogWatcher.poll_once()` = poll, parse, feed the engine; raises `logwatch_source_unreachable` after 5 failed polls and `logwatch_source_silent` after `LOGWATCH_SILENT_POLLS` empty ones (once each, until data flows again; empty polls inside a service's `LOGWATCH_QUIET_HOURS` window do not count). `run()` loops forever, skips alerts already stored inside the rule cooldown (`already_alerted()`) and never raises |
 | `service.py` | Builds the watcher from `LOKI_*`/`LOGWATCH_*` settings; `logwatch_loop()` is started from the API lifespan when `LOKI_URL` is set |
 
 ### Behaviour

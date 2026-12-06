@@ -32,6 +32,8 @@ Loki (query_range) --> LokiSource --> parser (gitea.py) --> LogRuleEngine --> pe
 | `LOGWATCH_BACKFILL_SECS` | `86400` | History read on first start, to prime the 24 h windows |
 | `LOGWATCH_LAG_SECS` | `15` | Newest seconds ignored, because log shippers deliver late |
 | `LOGWATCH_SILENT_POLLS` | `30` | Empty polls in a row before a `logwatch_source_silent` alert |
+| `LOGWATCH_QUIET_HOURS` | `{}` | JSON `{"service": "HH:MM-HH:MM"}`: daily window when the service is expected to be down (for example a host switched off at night). Empty polls inside it do not count, and the count restarts when it ends. Unknown services stop startup |
+| `LOGWATCH_QUIET_TZ` | `UTC` | Time zone of `LOGWATCH_QUIET_HOURS`, e.g. `Europe/Madrid` |
 
 ## Deploying
 
@@ -55,7 +57,7 @@ cooldown are not stored again, so restarts do not duplicate alerts.
 | Rule | Meaning | First check |
 |---|---|---|
 | `logwatch_source_unreachable` | 5 polls in a row failed | Loki up? Network from the API host? `LOKI_URL` correct? |
-| `logwatch_source_silent` | `LOGWATCH_SILENT_POLLS` polls with no lines | Is the service running? Is the log shipper sending it? Does the selector still match (labels change when a container is renamed)? |
+| `logwatch_source_silent` | `LOGWATCH_SILENT_POLLS` polls with no lines | Is the service running? Is the log shipper sending it? Does the selector still match (labels change when a container is renamed)? If the host is down on a schedule, set `LOGWATCH_QUIET_HOURS` |
 
 Each is raised once and re-armed when data flows again.
 

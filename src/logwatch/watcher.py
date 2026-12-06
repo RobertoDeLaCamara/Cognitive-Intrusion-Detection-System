@@ -2,8 +2,11 @@
 
 import asyncio
 import logging
+import re
 import time
-from typing import Callable, Dict, List, Optional
+from datetime import datetime, time as dtime, tzinfo
+from typing import Callable, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +22,31 @@ SILENT_RULE = "logwatch_source_silent"
 UNREACHABLE_RULE = "logwatch_source_unreachable"
 UNREACHABLE_AFTER = 5            # consecutive failed polls
 
+QuietWindow = Tuple[dtime, dtime]
+_HHMM = re.compile(r"\d{2}:\d{2}")
+
+
+def parse_quiet_hours(spec: Dict[str, str]) -> Dict[str, QuietWindow]:
+    """``{"gitea": "23:00-07:00"}`` -> ``{"gitea": (23:00, 07:00)}``. Bad input raises ValueError."""
+    out: Dict[str, QuietWindow] = {}
+    for service, window in spec.items():
+        try:
+            parts = str(window).split("-")
+            if len(parts) != 2 or not all(_HHMM.fullmatch(x.strip()) for x in parts):
+                raise ValueError
+            start, end = (dtime.fromisoformat(x.strip()) for x in parts)
+        except ValueError:
+            raise ValueError(f"quiet hours for {service!r} must look like HH:MM-HH:MM, got {window!r}") from None
+        if start == end:
+            raise ValueError(f"quiet hours for {service!r} are empty: {window!r}")
+        out[service] = (start, end)
+    return out
+
+
+def in_window(now: dtime, window: QuietWindow) -> bool:
+    start, end = window
+    return start <= now < end if start < end else now >= start or now < end   # wraps past midnight
+
 
 class LogWatcher:
     """One poll = read new lines per service, parse, evaluate, return the alerts.
@@ -26,12 +54,20 @@ class LogWatcher:
     ``parsers`` maps a service name to ``parse(line, ts=...) -> LogEvent | None``. The watcher
     also reports its own blindness: a source that keeps failing, or answers with no lines for
     ``silent_polls`` polls in a row, raises one alert until data flows again.
+
+    ``quiet_hours`` names, per service, a daily window (local time in ``tz``) when the service is
+    expected to be down, e.g. a host that is switched off at night. Empty polls inside it do not
+    count towards ``silent_polls``, and the count restarts when the window ends, so the service
+    gets the full grace period to come back up. Failed Loki polls are not affected.
     """
 
     def __init__(self, source: LokiSource, engine: LogRuleEngine, parsers: Dict[str, Callable],
-                 silent_polls: int = 30):
+                 silent_polls: int = 30, quiet_hours: Optional[Dict[str, QuietWindow]] = None,
+                 tz: tzinfo = ZoneInfo("UTC"), clock: Callable[[], float] = time.time):
         self.source, self.engine, self.parsers = source, engine, parsers
         self.silent_polls = silent_polls
+        self.quiet_hours = quiet_hours or {}
+        self.tz, self.clock = tz, clock
         self._empty_polls = {s: 0 for s in parsers}
         self._failed_polls = {s: 0 for s in parsers}
         self._flagged: Dict[str, set] = {s: set() for s in parsers}
@@ -56,6 +92,8 @@ class LogWatcher:
             if entries:
                 self._empty_polls[service] = 0
                 self._flagged[service].discard(SILENT_RULE)
+            elif self._is_quiet(service):
+                self._empty_polls[service] = 0
             else:
                 self._empty_polls[service] += 1
                 if self._empty_polls[service] >= self.silent_polls:
@@ -64,6 +102,10 @@ class LogWatcher:
             for ev in events:
                 alerts += self.engine.feed(ev)
         return alerts
+
+    def _is_quiet(self, service: str) -> bool:
+        window = self.quiet_hours.get(service)
+        return window is not None and in_window(datetime.fromtimestamp(self.clock(), self.tz).time(), window)
 
     def _health_alert(self, service: str, rule: str, description: str) -> List[LogAlert]:
         if rule in self._flagged[service]:

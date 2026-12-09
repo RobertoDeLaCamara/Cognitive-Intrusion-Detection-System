@@ -627,3 +627,18 @@ def test_cli_blind_needs_workflow_and_alert_ids():
                  ["--blind", "--loop", "--alert-id", "1"]):
         with pytest.raises(SystemExit, match="--blind"):
             asyncio.run(cli._main(cli._parse_args(argv)))
+
+
+@pytest.mark.parametrize("backend", [
+    StaticBackend(output={"verdict": "likely_malicious"}),      # invalid_output
+    StaticBackend(error="model unreachable"),                    # backend_error
+])
+async def test_blind_failures_are_tagged_so_eval_counts_them(factory, backend):
+    alert_id = await _seed_history(factory)
+    await runner.run_once(factory, backend, "workflow", "high", 24, 10, 0.6, 2.0,
+                          alert_ids=[alert_id], blind=True)
+    async with factory() as db:
+        row = (await db.execute(select(TriageAnnotation))).scalars().one()
+    assert row.status in ("invalid_output", "backend_error")
+    assert row.evidence == {"context": "blind"}
+    assert _eval_triage_module().matches(row, blind=True) is True

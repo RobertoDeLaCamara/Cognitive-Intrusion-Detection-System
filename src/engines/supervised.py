@@ -51,6 +51,21 @@ def _get_classes(model) -> list:
     return list(getattr(clf, "classes_", []))
 
 
+def _quiet_estimators(model) -> None:
+    """Run per-flow inference single-threaded and silent.
+
+    The bundled RF was pickled with n_jobs=-1 and verbose=1: on one-row predictions
+    joblib adds overhead and floods the journal with progress lines and
+    sklearn.utils.parallel.delayed warnings.
+    """
+    steps = [s for _, s in model.steps] if hasattr(model, "steps") else [model]
+    for est in steps:
+        if hasattr(est, "n_jobs"):
+            est.n_jobs = 1
+        if hasattr(est, "verbose"):
+            est.verbose = 0
+
+
 class SupervisedEngine:
     """RF Pipeline classifier for named attack detection."""
 
@@ -91,6 +106,8 @@ class SupervisedEngine:
                 self._model_path, RF_LITE_MODEL_PATH,
             )
             return
+
+        _quiet_estimators(self._model)
 
         n = _get_n_features(self._model)
         self._expects_payload = (n == len(EXTENDED_FEATURE_NAMES))

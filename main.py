@@ -17,7 +17,7 @@ import threading
 
 import os
 
-from src.config import CAPTURE_INTERFACE, DATABASE_URL, MALICIOUS_JA3_FILE, setup_logging
+from src.config import API_HOST, API_PORT, CAPTURE_INTERFACE, DATABASE_URL, MALICIOUS_JA3_FILE, setup_logging
 from src.capture.packet_capture import PacketCapture, PacketProcessor
 from src.capture.dispatcher import Dispatcher
 from src.engines.registry import supervised, iforest, lstm, baseline
@@ -75,12 +75,12 @@ def main():
         import uvicorn
         from src.api.main import app as api_app
         api_thread = threading.Thread(
-            target=lambda: uvicorn.run("src.api.main:app", host="0.0.0.0", port=8000, log_level="warning"),
+            target=lambda: uvicorn.run("src.api.main:app", host=API_HOST, port=API_PORT, log_level="warning"),
             daemon=True,
             name="api-server",
         )
         api_thread.start()
-        logger.info("API server starting on http://0.0.0.0:8000")
+        logger.info("API server starting on http://%s:%d", API_HOST, API_PORT)
 
     dispatcher = Dispatcher(flow_callback=on_flow_complete, flush_interval=10.0)
     processor  = PacketProcessor(callback=dispatcher.dispatch)

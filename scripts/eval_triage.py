@@ -18,6 +18,13 @@ labels with the latest triage annotation of each alert and reports:
 
 Usage:
     python scripts/eval_triage.py [--hours 720] [--json]
+        [--model M] [--mode workflow|agent] [--since ISO] [--blind]
+
+The filters pick which annotation counts for each alert (the latest one that
+matches), so two runs on the same sample can be compared side by side, e.g.
+``--blind --model gemma4:12b`` against ``--blind --model claude-opus-5-5``.
+``--blind`` keeps only annotations made with ``python -m src.triage --blind``
+(no analyst notes in the context), the only ones valid on labelled alerts.
 
 Start with ~20 labelled alerts: big prompt or model changes show up even on a
 small set, and the set grows as you keep labelling.
@@ -28,7 +35,7 @@ import asyncio
 import json
 import os
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -82,7 +89,20 @@ def compute(rows):
     }
 
 
-async def collect(hours):
+def matches(ann, model=None, mode=None, since=None, blind=False):
+    """Whether an annotation belongs to the run being measured."""
+    if model is not None and ann.model != model:
+        return False
+    if mode is not None and ann.mode != mode:
+        return False
+    if since is not None and (ann.created_at is None or ann.created_at < since):
+        return False
+    if blind and (ann.evidence or {}).get("context") != "blind":
+        return False
+    return True
+
+
+async def collect(hours, model=None, mode=None, since=None, blind=False):
     cutoff = utcnow() - timedelta(hours=hours)
     async with AsyncSessionLocal() as db:
         alerts = (await db.execute(
@@ -91,12 +111,12 @@ async def collect(hours):
         labelled = {a.id: label_of(a.notes, a.label) for a in alerts if label_of(a.notes, a.label)}
         rows = []
         for alert_id, label in labelled.items():
-            ann = (await db.execute(
+            anns = (await db.execute(
                 select(TriageAnnotation)
                 .where(TriageAnnotation.alert_id == alert_id)
                 .order_by(TriageAnnotation.created_at.desc(), TriageAnnotation.id.desc())
-                .limit(1)
-            )).scalars().first()
+            )).scalars().all()
+            ann = next((a for a in anns if matches(a, model, mode, since, blind)), None)
             if ann:
                 rows.append((label, ann.verdict, ann.status, ann.policy_notes,
                              ann.cost_usd, ann.duration_ms, ann.evidence))
@@ -107,9 +127,16 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--hours", type=int, default=720)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--model", help="only annotations from this model")
+    p.add_argument("--mode", choices=("workflow", "agent"), help="only annotations in this mode")
+    p.add_argument("--since", type=datetime.fromisoformat,
+                   help="only annotations created at/after this UTC time (ISO 8601)")
+    p.add_argument("--blind", action="store_true", help="only blind-context annotations")
     args = p.parse_args()
 
-    n_labelled, rows = asyncio.run(collect(args.hours))
+    n_labelled, rows = asyncio.run(
+        collect(args.hours, args.model, args.mode, args.since, args.blind)
+    )
     report = compute(rows)
     report["labelled_alerts"] = n_labelled
     report["coverage"] = round(len(rows) / n_labelled, 3) if n_labelled else None

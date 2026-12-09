@@ -209,6 +209,23 @@ python scripts/eval_triage.py            # table
 python scripts/eval_triage.py --json     # for Grafana / CI
 ```
 
+To measure on alerts that are already labelled, triage them **blind**. The
+normal context carries the analyst's `notes` and acknowledgement state, and red-team
+notes say what the alert is ("expected dns_burst detection"); a model that
+reads them is graded on reading comprehension, not triage. The IP profile
+also ends at "now", so on an old alert it describes later traffic. `--blind`
+drops `notes`, `acknowledged` and the acknowledged counts, builds the profile
+as of the alert's timestamp, and tags the row `evidence.context = "blind"`:
+
+```bash
+python -m src.triage --once --blind --alert-id 951 970 158 ...
+python scripts/eval_triage.py --hours 2400 --blind --model gemma4:12b --json
+```
+
+`--blind` is workflow-only: in agent mode the model reads `get_alert` itself.
+`--model`, `--mode` and `--since` pick which annotation counts for each alert
+(the latest matching one), so two runs on the same sample compare side by side.
+
 It reports coverage, deferral rate (`needs_human`), precision/recall of
 `likely_malicious` on decided alerts, agreement, invalid/error count, how often
 guards fired, and mean cost and latency. Start with ~20 labelled alerts; large

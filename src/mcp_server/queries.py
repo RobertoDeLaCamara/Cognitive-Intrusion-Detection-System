@@ -14,7 +14,7 @@ came off the wire.
 import ipaddress
 import logging
 from collections import Counter
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from sqlalchemy import case, desc, func, select
@@ -259,7 +259,8 @@ def _triage_summary(row: TriageAnnotation) -> dict:
 
 
 async def get_ip_profile(
-    db: AsyncSession, src_ip: str, hours: Optional[int] = 168
+    db: AsyncSession, src_ip: str, hours: Optional[int] = 168,
+    as_of: Optional[datetime] = None,
 ) -> dict:
     """Aggregate everything known about one source IP.
 
@@ -267,16 +268,21 @@ async def get_ip_profile(
     asks whether this host has a history, whether its alerts were previously
     acknowledged (a proxy for past false-positive judgements), and whether the
     Guardian is even allowed to act on it.
+
+    ``as_of`` ends the window at that instant instead of now, and leaves out
+    Guardian actions created after it: the profile the analyst would have seen
+    when the alert fired. The triage evaluation uses it on old alerts.
     """
     if not src_ip:
         raise QueryError("src_ip is required")
     src_ip = _validate_ip(src_ip)
     hours = _clamp(hours, 168, 1, 24 * 90)
-    cutoff = utcnow() - timedelta(hours=hours)
+    end = as_of or utcnow()
+    cutoff = end - timedelta(hours=hours)
 
     result = await db.execute(
         select(Alert)
-        .where(Alert.src_ip == src_ip, Alert.timestamp >= cutoff)
+        .where(Alert.src_ip == src_ip, Alert.timestamp >= cutoff, Alert.timestamp <= end)
         .order_by(desc(Alert.timestamp))
         .limit(MAX_PROFILE_SCAN)
     )
@@ -310,11 +316,11 @@ async def get_ip_profile(
 
     timestamps = [a.timestamp for a in alerts if a.timestamp is not None]
 
+    action_q = select(MitigationAction).where(MitigationAction.src_ip == src_ip)
+    if as_of is not None:
+        action_q = action_q.where(MitigationAction.created_at <= as_of)
     actions = await db.execute(
-        select(MitigationAction)
-        .where(MitigationAction.src_ip == src_ip)
-        .order_by(desc(MitigationAction.created_at))
-        .limit(MAX_ROWS)
+        action_q.order_by(desc(MitigationAction.created_at)).limit(MAX_ROWS)
     )
     action_rows = list(actions.scalars().all())
 

@@ -508,3 +508,122 @@ def test_cli_picks_the_ollama_backend(monkeypatch):
     monkeypatch.setattr(config, "TRIAGE_BACKEND", "gpt")
     with pytest.raises(SystemExit):
         cli._backend(cli._parse_args([]))
+
+
+# ── blind context for evaluation (#152) ─────────────────────────────────────
+
+async def _seed_history(factory):
+    """An old labelled alert, an earlier one from the same IP, and a later one."""
+    from datetime import datetime
+    src = "198.51.100.9"
+    async with factory() as db:
+        earlier = Alert(src_ip=src, dst_ip="192.168.1.20", dst_port=22,
+                        severity=SeverityLevel.HIGH, attack_type="Reconnaissance",
+                        ensemble_score=0.7, triggered_rules=["port_scan"],
+                        timestamp=datetime(2026, 10, 30, 11, 0), acknowledged=True)
+        target = Alert(src_ip=src, dst_ip="192.168.1.20", dst_port=22,
+                       severity=SeverityLevel.HIGH, attack_type="Reconnaissance",
+                       ensemble_score=0.81, triggered_rules=["port_scan"],
+                       timestamp=datetime(2026, 10, 30, 12, 0), acknowledged=True,
+                       label="tp", notes="red-team killchain rerun, expected port_scan")
+        later = Alert(src_ip=src, dst_ip="192.168.1.20", dst_port=443,
+                      severity=SeverityLevel.MEDIUM, attack_type="DoS",
+                      ensemble_score=0.5, triggered_rules=[],
+                      timestamp=datetime(2026, 11, 20, 12, 0), acknowledged=True)
+        db.add_all([earlier, target, later])
+        await db.commit()
+        db.add(MitigationAction(src_ip=src, action_type="dns_block", backend="adguard",
+                                status=MitigationStatus.PENDING,
+                                created_at=datetime(2026, 11, 21, 9, 0)))
+        await db.commit()
+        return target.id
+
+
+async def test_blind_context_hides_analyst_fields_and_anchors_profile(factory):
+    alert_id = await _seed_history(factory)
+    async with factory() as db:
+        blind = await runner.build_context(db, alert_id, blind=True)
+        seen = await runner.build_context(db, alert_id)
+
+    alert, profile = blind["alert"], blind["ip_profile"]
+    assert "notes" not in alert and "acknowledged" not in alert
+    assert "notes" not in alert.get("_untrusted_fields", [])
+    assert "acknowledged_alerts" not in profile and "unacknowledged_alerts" not in profile
+    # as of 2026-10-30 12:00: the earlier alert and the target, not the November one
+    assert profile["total_alerts"] == 2
+    assert profile["last_seen"].startswith("2026-10-30T12:00")
+    assert profile["mitigation_actions"] == []
+
+    # the normal context is unchanged
+    assert seen["alert"]["notes"].startswith("red-team")
+    assert seen["alert"]["acknowledged"] is True
+
+
+async def test_blind_run_keeps_notes_out_of_the_prompt_and_marks_the_row(factory):
+    alert_id = await _seed_history(factory)
+    backend = StaticBackend(output=GOOD)
+
+    await runner.run_once(factory, backend, "workflow", "high", 24, 10, 0.6, 2.0,
+                          alert_ids=[alert_id], blind=True)
+
+    assert "red-team" not in backend.prompts[0] and "killchain" not in backend.prompts[0]
+    async with factory() as db:
+        row = (await db.execute(select(TriageAnnotation))).scalars().one()
+        assert row.evidence["context"] == "blind"
+
+
+async def test_blind_is_refused_in_agent_mode(factory):
+    alert_id = await _seed_history(factory)
+    async with factory() as db:
+        with pytest.raises(ValueError, match="workflow"):
+            await runner.triage_alert(db, alert_id, StaticBackend(output=GOOD), "agent", 0.6,
+                                      blind=True)
+
+
+async def test_ip_profile_as_of_excludes_later_alerts_and_actions(factory):
+    from datetime import datetime
+    await _seed_history(factory)
+    async with factory() as db:
+        late = await queries.get_ip_profile(db, "198.51.100.9", hours=24 * 60,
+                                            as_of=datetime(2026, 11, 22))
+        then = await queries.get_ip_profile(db, "198.51.100.9", hours=168,
+                                            as_of=datetime(2026, 10, 30, 11, 30))
+    assert then["total_alerts"] == 1 and then["mitigation_actions"] == []
+    assert then["acknowledged_alerts"] == 1   # the profile itself still reports it
+    # a later as_of reaches all three alerts and the November action
+    assert late["total_alerts"] == 3 and len(late["mitigation_actions"]) == 1
+
+
+@pytest.mark.parametrize("filters,expected", [
+    ({}, True),
+    ({"model": "gemma4:12b"}, True),
+    ({"model": "claude-opus-5-5"}, False),
+    ({"mode": "agent"}, False),
+    ({"blind": True}, True),
+    ({"since": "2026-12-10T00:00:00"}, False),
+])
+def test_eval_triage_filters_pick_the_run(filters, expected):
+    from datetime import datetime
+    from types import SimpleNamespace
+    mod = _eval_triage_module()
+    ann = SimpleNamespace(model="gemma4:12b", mode="workflow",
+                          created_at=datetime(2026, 12, 9, 20, 0),
+                          evidence={"context": "blind"})
+    if "since" in filters:
+        filters = dict(filters, since=datetime.fromisoformat(filters["since"]))
+    assert mod.matches(ann, **filters) is expected
+
+
+def test_eval_triage_blind_filter_skips_normal_annotations():
+    from types import SimpleNamespace
+    ann = SimpleNamespace(model="m", mode="workflow", created_at=None, evidence={"grounding": {}})
+    assert _eval_triage_module().matches(ann, blind=True) is False
+
+
+def test_cli_blind_needs_workflow_and_alert_ids():
+    import asyncio
+    from src.triage import __main__ as cli
+    for argv in (["--blind"], ["--blind", "--mode", "agent", "--alert-id", "1"],
+                 ["--blind", "--loop", "--alert-id", "1"]):
+        with pytest.raises(SystemExit, match="--blind"):
+            asyncio.run(cli._main(cli._parse_args(argv)))

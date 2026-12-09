@@ -24,6 +24,9 @@ def _parse_args(argv=None):
     g.add_argument("--loop", action="store_true", help=f"poll every {config.TRIAGE_POLL_INTERVAL_SECS}s")
     p.add_argument("--mode", choices=("workflow", "agent"), default=config.TRIAGE_MODE)
     p.add_argument("--alert-id", type=int, nargs="+", help="triage these alerts only (re-annotates)")
+    p.add_argument("--blind", action="store_true",
+                   help="evaluation only (workflow mode, with --alert-id): hide analyst notes and "
+                        "acknowledgements, build the IP profile as of the alert's timestamp")
     p.add_argument("--dry-run", action="store_true",
                    help="use a static needs_human backend: exercises the pipeline without calling a model")
     return p.parse_args(argv)
@@ -59,6 +62,8 @@ def _backend(args):
 
 
 async def _main(args) -> int:
+    if args.blind and (args.mode != "workflow" or not args.alert_id or args.loop):
+        raise SystemExit("--blind needs --mode workflow, --alert-id and no --loop")
     await init_db()
     backend = _backend(args)
     while True:
@@ -70,6 +75,7 @@ async def _main(args) -> int:
             min_confidence=config.TRIAGE_MIN_CONFIDENCE,
             daily_budget_usd=config.TRIAGE_DAILY_BUDGET_USD,
             alert_ids=args.alert_id,
+            blind=args.blind,
         )
         print(json.dumps(asdict(summary)), flush=True)
         if not args.loop:

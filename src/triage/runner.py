@@ -60,14 +60,42 @@ async def spent_last_24h(db: AsyncSession) -> float:
     return float((await db.execute(q)).scalar() or 0.0)
 
 
-async def build_context(db: AsyncSession, alert_id: int) -> Dict[str, Any]:
-    """Alert detail plus source-IP profile, through the sanitising MCP query layer."""
+# Fields an analyst writes after the fact. In a blind context they would leak
+# the answer to the model (red-team notes say what the alert is) or describe
+# later bulk acknowledgements instead of what was known when the alert fired.
+_ANALYST_ALERT_FIELDS = ("notes", "acknowledged")
+_ANALYST_PROFILE_FIELDS = ("acknowledged_alerts", "unacknowledged_alerts")
+
+
+def _strip_analyst_fields(payload: Dict[str, Any], fields) -> None:
+    for name in fields:
+        payload.pop(name, None)
+    untrusted = payload.get("_untrusted_fields")
+    if untrusted is not None:
+        payload["_untrusted_fields"] = [f for f in untrusted if f not in fields]
+
+
+async def build_context(db: AsyncSession, alert_id: int, blind: bool = False) -> Dict[str, Any]:
+    """Alert detail plus source-IP profile, through the sanitising MCP query layer.
+
+    ``blind`` is for evaluation on labelled alerts: it drops the analyst's
+    notes and acknowledgement state, and builds the IP profile as of the
+    alert's own timestamp rather than now.
+    """
     alert = await queries.get_alert(db, alert_id, include_triage=False)
+    as_of = None
+    if blind:
+        _strip_analyst_fields(alert, _ANALYST_ALERT_FIELDS)
+        row = await db.get(Alert, int(alert_id))
+        as_of = row.timestamp if row is not None else None
     context: Dict[str, Any] = {"alert": alert}
     src_ip = alert.get("src_ip")
     if src_ip:
         try:
-            context["ip_profile"] = await queries.get_ip_profile(db, src_ip, hours=168)
+            profile = await queries.get_ip_profile(db, src_ip, hours=168, as_of=as_of)
+            if blind:
+                _strip_analyst_fields(profile, _ANALYST_PROFILE_FIELDS)
+            context["ip_profile"] = profile
         except QueryError as exc:
             context["ip_profile_error"] = str(exc)
     return context
@@ -79,9 +107,12 @@ async def triage_alert(
     backend: TriageBackend,
     mode: str,
     min_confidence: float,
+    blind: bool = False,
 ) -> TriageAnnotation:
     """Triage one alert and persist the annotation (also on failure)."""
-    context = await build_context(db, alert_id)
+    if blind and mode != "workflow":
+        raise ValueError("blind context is only available in workflow mode")
+    context = await build_context(db, alert_id, blind=blind)
     prompt = build_prompt(alert_id, mode, context if mode == "workflow" else None)
     result = await backend.run(prompt, mode)
 
@@ -119,6 +150,8 @@ async def triage_alert(
                 "missing_information": stored.get("missing_information", []),
                 "grounding": grounding,
             }
+            if blind:
+                row.evidence["context"] = "blind"
             row.policy_notes = notes or None
 
     db.add(row)
@@ -148,6 +181,7 @@ async def run_once(
     min_confidence: float,
     daily_budget_usd: float,
     alert_ids: Optional[List[int]] = None,
+    blind: bool = False,
 ) -> RunSummary:
     """One pass over pending alerts, bounded by batch size and the daily budget."""
     summary = RunSummary()
@@ -165,7 +199,7 @@ async def run_once(
                 )
                 break
             try:
-                row = await triage_alert(db, alert_id, backend, mode, min_confidence)
+                row = await triage_alert(db, alert_id, backend, mode, min_confidence, blind=blind)
             except QueryError as exc:
                 logger.warning("alert %s skipped: %s", alert_id, exc)
                 summary.errors += 1

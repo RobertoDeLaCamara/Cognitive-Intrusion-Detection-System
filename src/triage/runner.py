@@ -150,9 +150,12 @@ async def triage_alert(
                 "missing_information": stored.get("missing_information", []),
                 "grounding": grounding,
             }
-            if blind:
-                row.evidence["context"] = "blind"
             row.policy_notes = notes or None
+
+    if blind:
+        # Tag every row, failures included: eval_triage --blind must count an
+        # invalid or failed answer as a miss, not silently drop it.
+        row.evidence = {**(row.evidence or {}), "context": "blind"}
 
     db.add(row)
     await db.commit()

@@ -150,6 +150,22 @@ class MitigationAction(Base):
     alert       = relationship("Alert")
 
 
+class GuardianState(Base):
+    """Runtime pause switch for the Guardian (single row, id=1).
+
+    GUARDIAN_ENABLED decides whether the Guardian loops run at all; this row lets an
+    operator pause new auto-blocks from the dashboard without restarting the API.
+    Stored in the database so a pause survives an API restart. No row = not paused.
+    """
+    __tablename__ = "guardian_state"
+
+    id         = Column(Integer, primary_key=True)
+    paused     = Column(Boolean, nullable=False, default=False)
+    changed_at = Column(DateTime, default=utcnow)
+    changed_by = Column(String(100), nullable=True)
+    reason     = Column(Text, nullable=True)
+
+
 class TriageAnnotation(Base):
     """Advisory verdict written by the triage agent (MCP roadmap phase 2).
 

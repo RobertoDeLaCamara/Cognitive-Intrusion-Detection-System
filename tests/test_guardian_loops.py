@@ -336,3 +336,59 @@ class TestGuardianExpiryLoop:
         assert backend.unblock.await_count == 2
         (action,) = await _actions(session_factory)
         assert action.status == MitigationStatus.EXPIRED
+
+
+class TestGuardianPause:
+    """Dashboard pause switch (guardian_state row): no new blocks while paused, expiry keeps running."""
+
+    async def test_paused_guardian_does_not_block(self, session_factory, backend, notify, monkeypatch):
+        async with session_factory() as db:
+            await guardian.set_paused(db, True, "tester", "red-team campaign")
+
+        async def arrive(_n):
+            await _add(session_factory, _alert())
+
+        await _run(guardian.guardian_loop, monkeypatch, before_iteration=arrive)
+
+        backend.block.assert_not_awaited()
+        assert await _actions(session_factory) == []
+
+    async def test_alerts_seen_while_paused_are_not_replayed_on_resume(
+        self, session_factory, backend, notify, monkeypatch,
+    ):
+        async with session_factory() as db:
+            await guardian.set_paused(db, True, "tester", None)
+
+        async def arrive(n):
+            if n == 1:
+                await _add(session_factory, _alert(src_ip="10.0.0.5"))
+            elif n == 2:
+                async with session_factory() as db:
+                    await guardian.set_paused(db, False, "tester", None)
+                await _add(session_factory, _alert(src_ip="10.0.0.6"))
+
+        await _run(guardian.guardian_loop, monkeypatch, iterations=2, before_iteration=arrive)
+
+        backend.block.assert_awaited_once()
+        assert backend.block.await_args.args[0] == "10.0.0.6"
+
+    async def test_expiry_still_unblocks_while_paused(self, session_factory, backend, notify, monkeypatch):
+        await _add(session_factory, MitigationAction(
+            src_ip="10.0.0.5", action_type="dns_block", backend="adguard",
+            status=MitigationStatus.PENDING, expires_at=utcnow() - timedelta(minutes=1),
+        ))
+        async with session_factory() as db:
+            await guardian.set_paused(db, True, "tester", None)
+
+        await _run(guardian.guardian_expiry_loop, monkeypatch)
+
+        backend.unblock.assert_awaited_once_with("10.0.0.5")
+        (action,) = await _actions(session_factory)
+        assert action.status == MitigationStatus.EXPIRED
+
+    async def test_set_paused_keeps_a_single_row(self, session_factory):
+        async with session_factory() as db:
+            await guardian.set_paused(db, True, "a", "x")
+            await guardian.set_paused(db, False, "b", None)
+            state = await guardian.get_state(db)
+        assert state.id == 1 and state.paused is False and state.changed_by == "b" and state.reason is None

@@ -205,9 +205,19 @@ Do these in order, and keep `GUARDIAN_ENABLED=false` until the last step.
    3. Check that the same alert from a whitelisted address produces no action.
    4. Wait for `expires_at` (or set it to a past time in the database) and check that the next cycle unblocks the address and sets `status=expired`.
 
+### Guardian control from the dashboard
+
+The dashboard's **Guardian** page shows the state and lets an operator:
+
+- **Pause** new auto-blocks (analyst or admin), with an optional reason. Blocks already in force keep their expiry; alerts that arrive while paused are never acted on, even after resuming. The pause is stored in the database and survives an API restart.
+- **Resume** (admin only, after a confirmation tick).
+- **Unblock now** any block in force (analyst or admin): the address is removed from AdGuard and the action is marked `undone`.
+
+Every pause, resume and manual unblock is sent to the notification channels (ntfy, webhooks). The page cannot enable a Guardian that runs with `GUARDIAN_ENABLED=false`. The same actions are available on the API under `/api/guardian`.
+
 ## Streamlit Dashboard
 
-The dashboard (`dashboard/app.py`) is a Streamlit client of the REST API with three pages: **Alerts overview** (KPIs, timeline, filters, table, acknowledge and label), **Alert detail** (network and detection data, triage, other alerts from the same source, raw features) and **Analytics** (tabs for trends, top talkers, engines, MITRE and geo).
+The dashboard (`dashboard/app.py`) is a Streamlit client of the REST API with four pages: **Alerts overview** (KPIs, timeline, filters, table, acknowledge and label), **Alert detail** (network and detection data, triage, other alerts from the same source, raw features), **Analytics** (tabs for trends, top talkers, engines, MITRE and geo) and **Guardian** (pause/resume, blocks in force with manual unblock, action history; see [Guardian control from the dashboard](#guardian-control-from-the-dashboard)).
 
 It authenticates with the API through `dashboard/api_client.py`: `CNDS_API_KEY` is sent as `X-API-Key` (API-key deployments), and `CNDS_API_USER` + `CNDS_API_PASSWORD` log in at `/api/auth/token` and send the JWT as a Bearer token (JWT deployments; use an `analyst` or `admin` account so it can acknowledge alerts). The compose file passes `API_KEY` from `.env` as `CNDS_API_KEY`.
 

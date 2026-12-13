@@ -164,6 +164,7 @@ Alerts table
     │
     ▼ poll every GUARDIAN_POLL_INTERVAL_SECS (default 15s)
 guardian_loop()  (src/guardian/engine.py, runs inside the api container)
+    ├─ paused from the dashboard (guardian_state)? → skip whole batch (not replayed on resume)
     ├─ severity < GUARDIAN_MIN_SEVERITY?           → skip
     ├─ src_ip matches GUARDIAN_WHITELIST?          → skip
     ├─ src_ip already has a PENDING action?        → skip
@@ -174,7 +175,11 @@ guardian_loop()  (src/guardian/engine.py, runs inside the api container)
              notify (Telegram inline buttons if TELEGRAM_BOT_TOKEN set, else plain notify_alert)
 
 guardian_expiry_loop()  (same interval)
-    └─ PENDING rows past expires_at → MitigationBackend.unblock() → status=EXPIRED
+    └─ PENDING rows past expires_at → MitigationBackend.unblock() → status=EXPIRED  (also while paused)
+
+/api/guardian  (dashboard "Guardian" page)
+    ├─ POST /pause, /resume                 → guardian_state row id=1
+    └─ POST /actions/{id}/undo              → MitigationBackend.unblock() → status=UNDONE
 ```
 
 Off by default (`GUARDIAN_ENABLED=false`). Never hooks into the capture pipeline above — it only reads the `alerts` table. See [Configuration](Configuration.md) for env vars and [Deployment](Deployment.md) for the setup/safety checklist (especially: never put a broad LAN CIDR in `GUARDIAN_WHITELIST`).

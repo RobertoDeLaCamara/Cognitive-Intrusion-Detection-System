@@ -19,6 +19,7 @@ from .routers.engines import router as engines_router
 from .routers.drift import router as drift_router
 from .routers.assets import router as assets_router
 from .routers.feedback import router as feedback_router
+from .routers.guardian import router as guardian_router
 from .metrics import setup_prometheus, setup_otel
 from .rate_limit import RateLimitMiddleware
 from ..config import API_KEY, JWT_SECRET, AUTH_DISABLED, CORS_ORIGINS, RATE_LIMIT_REQUESTS, GUARDIAN_ENABLED, TELEGRAM_BOT_TOKEN, LOKI_URL
@@ -180,6 +181,7 @@ app.include_router(engines_router)
 app.include_router(drift_router)
 app.include_router(assets_router)
 app.include_router(feedback_router)
+app.include_router(guardian_router)
 
 
 @app.get("/health")

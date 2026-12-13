@@ -22,7 +22,7 @@ from typing import Optional
 from sqlalchemy import select, func
 
 from ..api.database import AsyncSessionLocal
-from ..api.models import Alert, MitigationAction, MitigationStatus
+from ..api.models import Alert, GuardianState, MitigationAction, MitigationStatus
 from ..enrichment.ip_lists import _matches
 from ..enrichment.notifications import notify_alert
 from ..timeutils import utcnow
@@ -75,6 +75,40 @@ async def _has_active_action(db, src_ip: str) -> bool:
     return result.scalar() is not None
 
 
+async def get_state(db) -> Optional[GuardianState]:
+    """The pause switch row (id=1), or None when it was never set."""
+    return await db.get(GuardianState, 1)
+
+
+async def set_paused(db, paused: bool, changed_by: Optional[str], reason: Optional[str]) -> GuardianState:
+    """Pause or resume new auto-blocks. Active blocks keep expiring either way."""
+    state = await get_state(db)
+    if state is None:
+        state = GuardianState(id=1)
+        db.add(state)
+    state.paused = paused
+    state.changed_at = utcnow()
+    state.changed_by = changed_by
+    state.reason = reason
+    await db.commit()
+    logger.warning("Guardian %s by %s (%s)", "paused" if paused else "resumed", changed_by or "-", reason or "-")
+    return state
+
+
+async def _is_paused(db) -> bool:
+    state = await get_state(db)
+    return bool(state and state.paused)
+
+
+async def undo_action(db, action: MitigationAction) -> None:
+    """Lift a block now (manual undo). Raises if the backend call fails, leaving the row as it was."""
+    await _backend.unblock(action.src_ip)
+    action.status = MitigationStatus.UNDONE
+    action.resolved_at = utcnow()
+    await db.commit()
+    logger.info("Guardian: manually unblocked %s (action #%d)", action.src_ip, action.id)
+
+
 async def _circuit_breaker_tripped(db) -> bool:
     global _circuit_paused_notified
     since = utcnow() - timedelta(seconds=GUARDIAN_CIRCUIT_WINDOW_SECS)
@@ -120,6 +154,12 @@ async def guardian_loop() -> None:
                 if not alerts:
                     continue
                 _last_seen_alert_id = alerts[-1].id
+
+                # Paused from the dashboard: alerts that arrive meanwhile are skipped for
+                # good (not replayed on resume), so resuming never fires a burst of old blocks.
+                if await _is_paused(db):
+                    logger.debug("Guardian paused, skipping %d alert(s)", len(alerts))
+                    continue
 
                 # Advancing _last_seen_alert_id above even when paused is intentional:
                 # once the breaker trips, this batch is deliberately not replayed later.

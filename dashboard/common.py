@@ -103,3 +103,44 @@ def create_incident(title: str, severity: str, description: str = "") -> Optiona
         return None
     st.cache_data.clear()
     return resp.json().get("id")
+
+
+@st.cache_data(ttl=10)
+def fetch_guardian() -> Optional[Dict[str, Any]]:
+    """Guardian status; None when the API is unreachable or predates /api/guardian."""
+    try:
+        resp = get_api().get("/api/guardian")
+        return resp.json() if resp.status_code == 200 else None
+    except Exception:
+        return None
+
+
+@st.cache_data(ttl=10)
+def fetch_guardian_actions(limit: int = 50) -> List[Dict[str, Any]]:
+    try:
+        resp = get_api().get("/api/guardian/actions", params={"limit": limit})
+        return resp.json() if resp.status_code == 200 else []
+    except Exception:
+        return []
+
+
+def guardian_post(path: str, payload: Optional[Dict[str, Any]] = None, role_hint: str = "analyst or admin") -> bool:
+    """POST to a /api/guardian endpoint; shows the reason in the UI and returns False on failure."""
+    try:
+        resp = get_api().request("POST", f"/api/guardian{path}", json=payload or {})
+    except Exception as exc:
+        st.error(f"Could not reach the API: {exc}")
+        return False
+    if resp.status_code in (401, 403):
+        st.error(f"The dashboard account cannot do this (it needs the {role_hint} role).")
+        return False
+    if resp.status_code != 200:
+        detail = ""
+        try:
+            detail = resp.json().get("detail", "")
+        except ValueError:
+            pass
+        st.error(f"Request failed (HTTP {resp.status_code}). {detail}")
+        return False
+    st.cache_data.clear()
+    return True
